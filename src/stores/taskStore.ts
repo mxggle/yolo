@@ -5,6 +5,7 @@ import { initializeDatabase } from "../db/client";
 import { taskRepository } from "../db/taskRepository";
 import { taskTemplateRepository } from "../db/taskTemplateRepository";
 import { timeEntryRepository } from "../db/timeEntryRepository";
+import { taskTimelineEventRepository } from "../db/taskTimelineEventRepository";
 import { validateTaskSchedule, validateTemplateSchedule } from "../services/scheduleConflictService";
 import { scheduleService } from "../services/scheduleService";
 import { calculateDateRangeStats, calculateTodayStats } from "../services/statsService";
@@ -18,6 +19,8 @@ import type {
   StopSessionInput,
   Task,
   TaskTemplate,
+  TaskTimelineEventType,
+  TaskTimelineEventWithTask,
   TimeEntry,
   TimeEntryWithTask,
   UpdateEntryDetailsInput,
@@ -37,6 +40,12 @@ type StartTaskResult = "started" | "failed";
 type StopOutcome = "paused" | "done" | "dropped";
 type MutationResult = { ok: true } | { ok: false; message: string };
 
+const STOP_EVENT_TYPE: Record<StopOutcome, TaskTimelineEventType> = {
+  paused: "paused",
+  done: "completed",
+  dropped: "dropped"
+};
+
 type TaskState = {
   initialized: boolean;
   loading: boolean;
@@ -48,6 +57,7 @@ type TaskState = {
   scheduleTemplates: TaskTemplate[];
   categories: Category[];
   todayEntries: TimeEntryWithTask[];
+  todayTimelineEvents: TaskTimelineEventWithTask[];
   selectedDateEntries: TimeEntryWithTask[];
   historyEntries: TimeEntryWithTask[];
   activeEntry: TimeEntry | null;
@@ -127,6 +137,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   scheduleTemplates: [],
   categories: [],
   todayEntries: [],
+  todayTimelineEvents: [],
   selectedDateEntries: [],
   historyEntries: [],
   activeEntry: null,
@@ -164,13 +175,24 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     const now = new Date();
     await scheduleService.generateTasksForDate(todayDate);
 
-    const [tasks, backlogTasks, allTasks, scheduleTemplates, categories, todayEntries, selectedDateEntries, activeEntry] = await Promise.all([
+    const [
+      tasks,
+      backlogTasks,
+      allTasks,
+      scheduleTemplates,
+      categories,
+      todayEntries,
+      todayTimelineEvents,
+      selectedDateEntries,
+      activeEntry
+    ] = await Promise.all([
       taskRepository.getTodayTasks(todayDate),
       taskRepository.getBacklogTasks(),
       taskRepository.getAll(),
       taskTemplateRepository.getAll(),
       categoryRepository.getAll(),
       timeEntryRepository.getEntriesForDate(todayDate, now.toISOString()),
+      taskTimelineEventRepository.getEventsForDate(todayDate),
       timeEntryRepository.getEntriesForDate(selectedDate, now.toISOString()),
       timeEntryRepository.getActiveEntry()
     ]);
@@ -237,6 +259,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       scheduleTemplates,
       categories,
       todayEntries,
+      todayTimelineEvents,
       selectedDateEntries,
       historyEntries,
       activeEntry,
@@ -310,16 +333,18 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   deleteTask: async (id) => {
     try {
       const activeEntry = await timeEntryRepository.getActiveEntry();
+      const droppedAt = new Date().toISOString();
       if (activeEntry?.task_id === id) {
-        await timeEntryRepository.closeEntry(activeEntry.id);
+        await timeEntryRepository.closeEntry(activeEntry.id, droppedAt);
       }
 
       const entries = await timeEntryRepository.getEntriesForTask(id);
       if (entries.length > 0) {
+        await taskTimelineEventRepository.record(id, "dropped", droppedAt);
         await taskRepository.updateTask(id, {
           status: "dropped",
           completed_at: null,
-          dropped_at: new Date().toISOString()
+          dropped_at: droppedAt
         });
         await get().refresh();
         useUiStore.getState().addToast({ kind: "success", title: "Task removed; time records kept" });
@@ -445,18 +470,26 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       if (useRestStore.getState().rest) {
         await useRestStore.getState().endRest();
       }
+      const task = await taskRepository.getById(taskId);
+      if (!task) {
+        throw new Error("Task not found");
+      }
+
       const activeEntry = await timeEntryRepository.getActiveEntry();
       if (activeEntry && activeEntry.task_id !== taskId) {
         // Auto-pause whatever is currently running, then start the new task.
-        // Drop the paused block if the switch happened before it logged
-        // anything meaningful.
-        const closed = await timeEntryRepository.closeEntry(activeEntry.id);
-        await timeEntryRepository.discardIfTrivial(closed);
+        // Share a timestamp between the entry boundary and lifecycle event so
+        // the log can replay the sequence without inferring it.
+        const pausedAt = new Date().toISOString();
+        await timeEntryRepository.closeEntry(activeEntry.id, pausedAt);
+        await taskTimelineEventRepository.record(activeEntry.task_id, "paused", pausedAt);
         await taskRepository.updateTask(activeEntry.task_id, { status: "paused" });
       }
 
       if (!activeEntry || activeEntry.task_id !== taskId) {
-        await timeEntryRepository.resumeOrCreateEntry(taskId);
+        const startedAt = new Date().toISOString();
+        await timeEntryRepository.createEntry(taskId, startedAt);
+        await taskTimelineEventRepository.record(taskId, task.status === "paused" ? "resumed" : "started", startedAt);
       }
       await taskRepository.updateTask(taskId, { status: "doing" });
       set({ focusedTaskId: taskId });
@@ -474,8 +507,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       if (!activeEntry) {
         return { ok: true };
       }
-      const closed = await timeEntryRepository.closeEntry(activeEntry.id);
-      await timeEntryRepository.discardIfTrivial(closed);
+      const pausedAt = new Date().toISOString();
+      await timeEntryRepository.closeEntry(activeEntry.id, pausedAt);
+      await taskTimelineEventRepository.record(activeEntry.task_id, "paused", pausedAt);
       await taskRepository.updateTask(activeEntry.task_id, { status: "paused" });
       await get().refresh();
       return { ok: true };
@@ -497,9 +531,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       if (!targetTaskId) {
         return { ok: true };
       }
+      const task = await taskRepository.getById(targetTaskId);
+      if (!task) {
+        throw new Error("Task not found");
+      }
+      const stoppedAt = new Date().toISOString();
 
       if (activeEntry?.task_id === targetTaskId) {
-        await timeEntryRepository.closeEntry(activeEntry.id, undefined, input);
+        await timeEntryRepository.closeEntry(activeEntry.id, stoppedAt, input);
       } else {
         // A paused or previously tracked task has no open entry, so attach the
         // wrap-up reflection to its most recent recorded block.
@@ -512,10 +551,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         }
       }
 
+      if (task.status !== outcome) {
+        await taskTimelineEventRepository.record(targetTaskId, STOP_EVENT_TYPE[outcome], stoppedAt);
+      }
+
       await taskRepository.updateTask(targetTaskId, {
         status: outcome,
-        completed_at: outcome === "done" ? new Date().toISOString() : null,
-        dropped_at: outcome === "dropped" ? new Date().toISOString() : null
+        completed_at: outcome === "done" ? stoppedAt : null,
+        dropped_at: outcome === "dropped" ? stoppedAt : null
       });
       if (get().focusedTaskId === targetTaskId) {
         set({ focusedTaskId: null });
@@ -550,16 +593,24 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   completeTask: async (taskId, note) => {
     try {
+      const task = await taskRepository.getById(taskId);
+      if (!task) {
+        throw new Error("Task not found");
+      }
+      const completedAt = new Date().toISOString();
       const activeEntry = await timeEntryRepository.getActiveEntry();
       if (activeEntry?.task_id === taskId) {
-        await timeEntryRepository.closeEntry(activeEntry.id, undefined, {
+        await timeEntryRepository.closeEntry(activeEntry.id, completedAt, {
           note,
           completion_rate: 100
         });
       }
+      if (task.status !== "done") {
+        await taskTimelineEventRepository.record(taskId, "completed", completedAt);
+      }
       await taskRepository.updateTask(taskId, {
         status: "done",
-        completed_at: new Date().toISOString(),
+        completed_at: completedAt,
         dropped_at: null
       });
       await get().refresh();
@@ -572,14 +623,22 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   dropTask: async (taskId) => {
     try {
+      const task = await taskRepository.getById(taskId);
+      if (!task) {
+        throw new Error("Task not found");
+      }
+      const droppedAt = new Date().toISOString();
       const activeEntry = await timeEntryRepository.getActiveEntry();
       if (activeEntry?.task_id === taskId) {
-        await timeEntryRepository.closeEntry(activeEntry.id);
+        await timeEntryRepository.closeEntry(activeEntry.id, droppedAt);
+      }
+      if (task.status !== "dropped") {
+        await taskTimelineEventRepository.record(taskId, "dropped", droppedAt);
       }
       await taskRepository.updateTask(taskId, {
         status: "dropped",
         completed_at: null,
-        dropped_at: new Date().toISOString()
+        dropped_at: droppedAt
       });
       await get().refresh();
       return { ok: true };
@@ -616,7 +675,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
       const activeEntry = await timeEntryRepository.getActiveEntry();
       if (activeEntry?.task_id === taskId) {
-        await timeEntryRepository.closeEntry(activeEntry.id);
+        const pausedAt = new Date().toISOString();
+        await timeEntryRepository.closeEntry(activeEntry.id, pausedAt);
+        await taskTimelineEventRepository.record(taskId, "paused", pausedAt);
       }
 
       await taskRepository.updateTask(taskId, {
@@ -637,7 +698,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     try {
       const activeEntry = await timeEntryRepository.getActiveEntry();
       if (activeEntry?.task_id === taskId) {
-        await timeEntryRepository.closeEntry(activeEntry.id);
+        const pausedAt = new Date().toISOString();
+        await timeEntryRepository.closeEntry(activeEntry.id, pausedAt);
+        await taskTimelineEventRepository.record(taskId, "paused", pausedAt);
       }
 
       await taskRepository.updateTask(taskId, {
@@ -662,9 +725,12 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     try {
       const activeEntry = await timeEntryRepository.getActiveEntry();
       if (activeEntry?.task_id === taskId) {
-        await timeEntryRepository.closeEntry(activeEntry.id);
+        const pausedAt = new Date().toISOString();
+        await timeEntryRepository.closeEntry(activeEntry.id, pausedAt);
+        await taskTimelineEventRepository.record(taskId, "paused", pausedAt);
       }
       await scheduleService.skipOccurrenceForTask(taskId);
+      await taskTimelineEventRepository.record(taskId, "dropped");
       await get().refresh();
       useUiStore.getState().addToast({ kind: "success", title: "Plan task skipped for today" });
       return { ok: true };

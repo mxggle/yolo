@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "../../utils/cn";
+import { surfaceCard } from "./Card";
 
 type PageHeaderProps = {
   icon?: LucideIcon;
@@ -20,7 +22,7 @@ export function PageHeader({
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow ? (
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-micro font-semibold uppercase text-muted-foreground">
             {Icon ? <Icon className="h-3.5 w-3.5 text-primary" /> : null}
             {eyebrow}
           </div>
@@ -32,13 +34,22 @@ export function PageHeader({
           <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {/* Wraps rather than overflows: the actions slot can carry a cluster
+          (My Day passes a date navigator *and* Share, ~280px) and this header
+          lives inside the Canvas column, which is regularly under 340px. */}
+      {actions ? (
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /**
- * Section card used on settings/detail pages — a titled surface block.
+ * Section card used on settings/detail pages — a titled surface block. Shares
+ * `surfaceCard` with <Card> so the two never drift apart; only the padding and
+ * the built-in title row differ.
  */
 export function SettingsSection({
   icon: Icon,
@@ -52,10 +63,10 @@ export function SettingsSection({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-border bg-surface p-5 shadow-card dark:ring-1 dark:ring-inset dark:ring-white/[0.04]">
+    <section className={cn(surfaceCard, "p-5")}>
       <div className="flex items-center gap-2">
         {Icon ? (
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
             <Icon className="h-4 w-4" />
           </div>
         ) : null}

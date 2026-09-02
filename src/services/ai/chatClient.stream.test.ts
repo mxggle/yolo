@@ -154,7 +154,7 @@ describe("streamChatV2", () => {
       sseResponse([
         'data: {"candidates":[{"content":{"parts":[{"text":"Sure "}]}}]}\n\n',
         'data: {"candidates":[{"content":{"parts":[{"text":"thing"}]}}]}\n\n',
-        'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"list_tasks","args":{"scope":"today"}}}]}}]}\n\n'
+        'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"list_tasks","args":{"scope":"today"}},"thoughtSignature":"sig-stream"}]}}]}\n\n'
       ])
     );
 
@@ -167,7 +167,9 @@ describe("streamChatV2", () => {
 
     expect(text).toBe("Sure thing");
     expect(tokens).toEqual(["Sure ", "thing"]);
-    expect(toolCalls).toEqual([{ name: "list_tasks", args: { scope: "today" } }]);
+    expect(toolCalls).toEqual([
+      { name: "list_tasks", args: { scope: "today" }, thoughtSignature: "sig-stream" }
+    ]);
   });
 
   it("aborts mid-stream and resolves with the accumulated partial without throwing", async () => {

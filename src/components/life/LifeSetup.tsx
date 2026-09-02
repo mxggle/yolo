@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useSettingsStore } from "../../stores/settingsStore";
 import {
   MAX_LIFE_EXPECTANCY,
   MIN_LIFE_EXPECTANCY,
   parseLocalDate
 } from "../../utils/lifeWeeks";
 import { Button } from "../ui/Button";
+import { DateField } from "../ui/DateField";
 import { Field, Input } from "../ui/Field";
 
 type LifeSetupProps = {
@@ -29,6 +31,9 @@ export function LifeSetup({
   onSave,
   onCancel
 }: LifeSetupProps) {
+  const startWeekOnMonday = useSettingsStore(
+    (state) => state.settings.startWeekOnMonday
+  );
   const [date, setDate] = useState(birthDate);
   const [years, setYears] = useState(String(lifeExpectancyYears));
 
@@ -47,18 +52,22 @@ export function LifeSetup({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={handleSubmit} className="@container grid gap-4">
+      {/* Two-up against the card, not the window — this form is also the inline
+          "Adjust" editor inside the (often narrow) canvas column. */}
+      <div className="grid gap-4 @[480px]:grid-cols-2">
         <Field
           label="Your birth date"
           hint="Used to map your life in weeks."
           error={date && !validDate ? "Pick a real date in the past." : undefined}
         >
-          <Input
-            type="date"
+          <DateField
+            label="Your birth date"
             value={date}
-            max={TODAY_ISO}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(next) => setDate(next > TODAY_ISO ? TODAY_ISO : next)}
+            placeholder="Pick your birth date"
+            startWeekOnMonday={startWeekOnMonday}
+            className="w-full justify-start"
           />
         </Field>
         <Field

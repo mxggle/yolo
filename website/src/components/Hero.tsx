@@ -1,94 +1,86 @@
-import { motion } from "framer-motion";
-import { Apple, ArrowRight, Download } from "lucide-react";
-import { SITE } from "../lib/site";
-import { ButtonLink } from "./ui/Button";
-import { AppWindow } from "./mockups/AppWindow";
-import { TodayMock } from "./mockups/TodayMock";
+import { Apple, ArrowRight, Github } from "lucide-react";
+import { DOWNLOAD, SITE } from "../lib/site";
+import { AgentConsole } from "./agent/AgentConsole";
+import { Reveal } from "./ui/Reveal";
 
-const STATS = [
-  { value: "1 focus", label: "at a time" },
-  { value: "Est vs actual", label: "on every task" },
-  { value: "MCP", label: "for your agents" }
+// Two of these five are outcome claims rather than engine specs: what it reads
+// about you (30 days — `WINDOW_DAYS` in services/retrospect/index.ts) and what
+// it refuses to make up (the deterministic-math invariant). A strip of pure
+// internals sells an agent framework; what Yolo sells is the time underneath.
+const PROOF = [
+  { value: "30", label: "days of your timing it reads" },
+  { value: "19", label: "tools it can call" },
+  { value: "3", label: "autonomy levels" },
+  { value: "14", label: "model providers" },
+  { value: "0", label: "numbers it invents" }
 ];
 
 export function Hero() {
   return (
-    <section id="top" className="relative overflow-hidden pt-32 pb-20 sm:pt-40">
-      {/* ambient background */}
-      <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-0 h-[520px] w-[860px] -translate-x-1/2 rounded-full bg-primary/15 blur-[120px]" />
-        <div className="absolute right-[12%] top-24 h-72 w-72 rounded-full bg-accent/15 blur-[100px]" />
-        <div className="absolute inset-0 bg-grid mask-fade-b opacity-50" />
-      </div>
+    <section id="top" className="relative overflow-hidden pt-[132px] sm:pt-[152px]">
+      <div className="grid-field" aria-hidden="true" />
+      <div
+        className="aura h-[520px] w-[720px] -translate-x-1/2 left-1/2 -top-40"
+        style={{ background: "radial-gradient(circle, hsl(var(--primary) / 0.28), transparent 62%)" }}
+        aria-hidden="true"
+      />
+      <div
+        className="aura h-[420px] w-[520px] right-[-120px] top-24"
+        style={{ background: "radial-gradient(circle, hsl(var(--accent) / 0.16), transparent 62%)" }}
+        aria-hidden="true"
+      />
 
-      <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <motion.div
-          className="mx-auto flex max-w-3xl flex-col items-center text-center"
-          initial={{ opacity: 0, y: 22 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: [0.22, 0.61, 0.36, 1] }}
-        >
-          <a
-            href="#features"
-            className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm transition-colors hover:text-foreground"
-          >
-            <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-primary-foreground">
-              v{SITE.version}
-            </span>
-            New: AI smart capture &amp; the day line
-            <ArrowRight size={13} />
-          </a>
-
-          <h1 className="text-balance text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">
-            Make your <span className="text-gradient">time</span> count.
+      <div className="shell relative">
+        <Reveal className="mx-auto max-w-3xl text-center">
+          <p className="kicker justify-center">
+            <span className="pulse" aria-hidden="true" />
+            AI-native desktop agent · v{SITE.version}
+          </p>
+          <h1 className="h1 mt-6">
+            An agent that changes your day —{" "}
+            <span className="text-shine">and a record of where it actually went</span>.
           </h1>
-
-          <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-muted-foreground">
-            {SITE.description}
+          <p className="lede mx-auto mt-6 max-w-2xl">
+            Yolo's assistant reads your real schedule, calls tools against it, and writes a small program when
+            one call isn't enough. Reversible work happens on its own; everything else stops at a card with
+            your name on it. What's left at the end of the day is the honest version.
           </p>
-
-          <p className="mt-4 text-sm font-semibold tracking-wide text-primary-soft-foreground">
-            {SITE.throughline}
-          </p>
-
-          <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
-            <ButtonLink href="#download" size="lg">
-              <Apple size={18} /> Download for macOS
-            </ButtonLink>
-            <ButtonLink href="#features" size="lg" variant="secondary">
-              See how it works <ArrowRight size={16} />
-            </ButtonLink>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+            <a href={DOWNLOAD.mac} className="btn btn-primary">
+              <Apple className="h-4 w-4" aria-hidden="true" />
+              Download for macOS
+            </a>
+            <a href="#loop" className="btn btn-ghost">
+              See how it works
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <a
+              href={SITE.repo}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-11 items-center gap-2 px-2 text-[14px] font-medium text-fg-muted transition-colors hover:text-fg"
+            >
+              <Github className="h-4 w-4" aria-hidden="true" />
+              Source
+            </a>
           </div>
+        </Reveal>
 
-          <div className="mt-3 text-xs text-subtle">Free · macOS, Windows &amp; Linux · Built on Tauri</div>
-        </motion.div>
+        <Reveal delay={0.08} className="mt-14 sm:mt-16">
+          <AgentConsole />
+        </Reveal>
 
-        {/* product window */}
-        <motion.div
-          className="relative mx-auto mt-16 max-w-6xl"
-          initial={{ opacity: 0, y: 40, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.8, delay: 0.15, ease: [0.22, 0.61, 0.36, 1] }}
-        >
-          <div className="absolute -inset-x-8 -top-6 bottom-0 -z-10 rounded-[40px] bg-gradient-to-b from-primary/20 to-transparent blur-2xl" />
-          <AppWindow title="Yolo — Today">
-            <TodayMock />
-          </AppWindow>
-
-          <div className="mt-10 grid grid-cols-3 gap-4 sm:gap-8">
-            {STATS.map((s) => (
-              <div key={s.label} className="flex flex-col items-center text-center">
-                <div className="text-lg font-bold text-foreground sm:text-2xl">{s.value}</div>
-                <div className="text-xs text-muted-foreground sm:text-sm">{s.label}</div>
+        <Reveal delay={0.12} className="mt-10">
+          <dl className="scan-mask grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-5">
+            {PROOF.map((item) => (
+              <div key={item.label} className="bg-bg px-4 py-5 text-center last:col-span-2 sm:last:col-span-1">
+                <dt className="font-mono text-[22px] font-semibold tracking-tight">{item.value}</dt>
+                <dd className="mt-1 text-[12.5px] text-fg-muted">{item.label}</dd>
               </div>
             ))}
-          </div>
-        </motion.div>
+          </dl>
+        </Reveal>
       </div>
-
-      <a href="#download" className="sr-only">
-        <Download /> Download Yolo
-      </a>
     </section>
   );
 }

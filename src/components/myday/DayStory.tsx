@@ -29,10 +29,10 @@ export function DayStory({
   onGenerate
 }: DayStoryProps) {
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-primary-soft/40 p-5 shadow-card">
+    <section className="relative overflow-hidden rounded-xl border border-primary/20 bg-primary-soft/40 p-5 shadow-card">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary/80">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+        <h2 className="flex items-center gap-1.5 text-micro font-semibold uppercase text-primary-soft-foreground">
+          <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden />
           Story of your day
         </h2>
         {debrief && dataChanged ? (

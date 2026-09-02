@@ -167,72 +167,85 @@ export function MyDayPage() {
 
   return (
     <div className="h-full overflow-y-auto px-6 py-7">
-      <PageHeader
-        icon={Sparkles}
-        eyebrow="My Day"
-        title="Day in review"
-        actions={
-          <>
-            <DateNavigator date={viewDate} today={today} onChange={setViewDate} />
-            <Menu
-              align="end"
-              trigger={
-                <Button type="button" size="sm" variant="secondary" loading={exporting} disabled={!hasActivity || past.loading}>
-                  <Share2 className="h-3.5 w-3.5" aria-hidden />
-                  Share
+      {/* Header shares the content column so the date navigator lines up with
+          the panels below it. `@container`: everything below reflows against
+          *this column*, not the window — the canvas is often half the width of
+          a wide window, and a viewport `sm:`/`lg:` fires long before the column
+          can hold the columns it asks for. */}
+      <div className="@container mx-auto max-w-4xl">
+        <PageHeader
+          icon={Sparkles}
+          eyebrow="My Day"
+          title="Day in review"
+          actions={
+            <>
+              <DateNavigator date={viewDate} today={today} onChange={setViewDate} />
+              <Menu
+                align="end"
+                trigger={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={exporting}
+                    disabled={!hasActivity || past.loading}
+                  >
+                    <Share2 className="h-3.5 w-3.5" aria-hidden />
+                    Share
+                  </Button>
+                }
+              >
+                <MenuItem icon={Download} onSelect={() => void handleExport("save")}>
+                  Save as image
+                </MenuItem>
+                <MenuItem icon={Copy} onSelect={() => void handleExport("copy")}>
+                  Copy image
+                </MenuItem>
+              </Menu>
+            </>
+          }
+        />
+
+        <div className="space-y-5">
+          {past.loading ? (
+            <MyDaySkeleton />
+          ) : past.error ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="Couldn't load this day"
+              hint="Something went wrong reading this day's sessions."
+              action={
+                <Button type="button" size="sm" variant="secondary" onClick={past.reload}>
+                  Try again
                 </Button>
               }
-            >
-              <MenuItem icon={Download} onSelect={() => void handleExport("save")}>
-                Save as image
-              </MenuItem>
-              <MenuItem icon={Copy} onSelect={() => void handleExport("copy")}>
-                Copy image
-              </MenuItem>
-            </Menu>
-          </>
-        }
-      />
-
-      <div className="mx-auto max-w-4xl space-y-5">
-        {past.loading ? (
-          <MyDaySkeleton />
-        ) : past.error ? (
-          <EmptyState
-            icon={AlertTriangle}
-            title="Couldn't load this day"
-            hint="Something went wrong reading this day's sessions."
-            action={
-              <Button type="button" size="sm" variant="secondary" onClick={past.reload}>
-                Try again
-              </Button>
-            }
-            dashed
-          />
-        ) : (
-          <>
-            <HeroStatBand stats={stats} />
-
-            <DayStory
-              debrief={debrief}
-              keyConfigured={keyConfigured}
-              hasActivity={hasActivity}
-              dataChanged={dataChanged}
-              generating={generating}
-              isToday={isToday}
-              onGenerate={() => void handleGenerate()}
+              dashed
             />
+          ) : (
+            <>
+              <HeroStatBand stats={stats} />
 
-            <DayTimeline entries={entries} date={viewDate} now={now} />
+              <DayStory
+                debrief={debrief}
+                keyConfigured={keyConfigured}
+                hasActivity={hasActivity}
+                dataChanged={dataChanged}
+                generating={generating}
+                isToday={isToday}
+                onGenerate={() => void handleGenerate()}
+              />
 
-            <div className="grid gap-5 lg:grid-cols-2">
-              <CategoryDonut stats={stats} />
-              <EstimateVsActual stats={stats} />
-            </div>
+              <DayTimeline entries={entries} date={viewDate} now={now} />
 
-            <SessionList entries={entries} />
-          </>
-        )}
+              <div className="grid gap-5 @[720px]:grid-cols-2">
+                <CategoryDonut stats={stats} />
+                <EstimateVsActual stats={stats} />
+              </div>
+
+              <SessionList entries={entries} />
+            </>
+          )}
+        </div>
       </div>
 
       {/* Offscreen render target for image export. Kept laid out (not
@@ -248,18 +261,18 @@ export function MyDayPage() {
 function MyDaySkeleton() {
   return (
     <div aria-busy="true" className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 @[560px]:grid-cols-3">
         {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-28 rounded-2xl" />
+          <Skeleton key={i} className="h-28 rounded-xl" />
         ))}
       </div>
-      <Skeleton className="h-24 rounded-2xl" />
-      <Skeleton className="h-28 rounded-2xl" />
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Skeleton className="h-40 rounded-2xl" />
-        <Skeleton className="h-40 rounded-2xl" />
+      <Skeleton className="h-24 rounded-xl" />
+      <Skeleton className="h-28 rounded-xl" />
+      <div className="grid gap-5 @[720px]:grid-cols-2">
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-40 rounded-xl" />
       </div>
-      <Skeleton className="h-32 rounded-2xl" />
+      <Skeleton className="h-32 rounded-xl" />
     </div>
   );
 }

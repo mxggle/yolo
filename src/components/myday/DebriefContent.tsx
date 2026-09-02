@@ -13,7 +13,7 @@ export function DebriefContent({ content }: { content: string }) {
           const [heading, ...rest] = trimmed.split("\n");
           return (
             <div key={index} className="space-y-1.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-primary/80">
+              <h4 className="text-micro font-semibold uppercase text-primary-soft-foreground">
                 {heading.replace(/^##\s+/, "")}
               </h4>
               {rest.length > 0 ? (

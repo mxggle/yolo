@@ -54,7 +54,7 @@ export function MessageEditor({ initialText, onSave, onCancel, busy }: MessageEd
         onKeyDown={handleKeyDown}
         rows={2}
         disabled={busy}
-        className="min-h-[3rem] w-full resize-none rounded-lg border border-border bg-surface px-3.5 py-2 text-sm leading-relaxed text-foreground shadow-xs outline-none placeholder:text-muted-foreground focus:border-ring focus:shadow-ring disabled:opacity-60"
+        className="min-h-[3rem] w-full resize-none rounded-lg border border-input bg-surface px-3.5 py-2 text-sm leading-relaxed text-foreground shadow-xs outline-none placeholder:text-subtle focus:border-ring disabled:opacity-60"
       />
       <div className="flex items-center justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>

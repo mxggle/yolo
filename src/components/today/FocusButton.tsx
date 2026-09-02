@@ -14,9 +14,12 @@ const focusButton = cva(
   [
     "relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap",
     "rounded-full font-semibold tracking-tight",
-    "transition-[transform,background-color,border-color,box-shadow,filter,color] duration-150",
-    "outline-none focus-visible:shadow-[0_0_0_3px_hsl(var(--focus-accent)/0.32)]",
-    "active:scale-[0.97]",
+    "transition-[background-color,border-color,box-shadow,filter,color] duration-150",
+    // The scene owns this surface, so the ring follows --focus-accent rather
+    // than the app accent. Offset, like the global ring, so it survives on
+    // the luminous accent pill.
+    "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:[outline-color:hsl(var(--focus-accent))]",
+    "active:brightness-95",
     "disabled:pointer-events-none disabled:opacity-55"
   ],
   {

@@ -1,7 +1,12 @@
 import type { LucideIcon } from "lucide-react";
 import { fireScene } from "./fire";
+import { forestScene } from "./forest";
+import { nightScene } from "./night";
 import { rainScene } from "./rain";
 import { riverScene } from "./river";
+import { seaScene } from "./sea";
+import { snowScene } from "./snow";
+import { waterfallScene } from "./waterfall";
 
 export interface Size {
   /** Logical (CSS) pixels; the renderer has already scaled the context by dpr. */
@@ -73,7 +78,16 @@ export interface AmbientSceneDef {
   create(palette: ScenePalette): AmbientScene;
 }
 
-export const SCENES: AmbientSceneDef[] = [rainScene, fireScene, riverScene];
+export const SCENES: AmbientSceneDef[] = [
+  rainScene,
+  fireScene,
+  riverScene,
+  seaScene,
+  waterfallScene,
+  forestScene,
+  nightScene,
+  snowScene
+];
 
 export function getScene(id: string): AmbientSceneDef | undefined {
   return SCENES.find((scene) => scene.id === id);

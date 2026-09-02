@@ -5,10 +5,16 @@ its own dependencies and build, and is **completely separate from the desktop
 app** — it is never bundled into the Tauri package.
 
 - **Stack:** Vite + React 18 + TypeScript + Tailwind CSS + Framer Motion
-- **Design:** mirrors the app's exact design tokens (`tailwind.config.js` /
-  `src/index.css`) so the site looks like the product. Light + dark themes.
-- **Mockups:** the product screens are recreated as HTML/CSS in
-  `src/components/mockups/` — no external screenshot assets required.
+- **Design:** an "agent console" token set shared by `tailwind.config.js` and
+  `src/index.css`. Light + dark themes, both fully supported.
+- **The hero is the product.** `src/components/agent/` renders a recorded run of
+  the in-app assistant: the prompt types itself, tool calls stream into a trace,
+  and the pane beside it mutates as the writes land. The runs are declarative
+  data in `src/lib/agent.ts` — steps plus the effects each one has on the pane.
+- **`src/lib/agent.ts` is the content model.** The tool registry, the three
+  autonomy levels and the provider list mirror what actually ships in
+  `src/services/ai/assistant/`; update it there and here together.
+- No screenshot assets: every product surface is recreated in HTML/CSS.
 
 ## Develop
 

@@ -1,12 +1,15 @@
 import { SendHorizonal, Square } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { COMPOSER_FOCUS_ATTR } from "../../hooks/useAssistantShortcut";
 import { hasAiKey } from "../../services/ai/aiClient";
+import { cn } from "../../utils/cn";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useUiStore } from "../../stores/uiStore";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { AnimatePresence } from "framer-motion";
 import { useAssistantStore } from "../../stores/assistantStore";
-import { SlashCommandMenu, type SlashCommand } from "./SlashCommandMenu";
+import { SlashCommandMenu, matchCommands, type SlashCommand } from "./SlashCommandMenu";
 import { AutonomyMenu } from "./AutonomyMenu";
 
 const MAX_HEIGHT = 220;
@@ -42,11 +45,14 @@ export function Composer() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const send = useAssistantStore((s) => s.send);
+  const steer = useAssistantStore((s) => s.steer);
+  const queuedSteer = useAssistantStore((s) => s.queuedSteer);
   const stop = useAssistantStore((s) => s.stop);
   const clear = useAssistantStore((s) => s.clear);
   const status = useAssistantStore((s) => s.status);
   const settings = useSettingsStore((s) => s.settings);
   const addToast = useUiStore((s) => s.addToast);
+  const requestRoute = useUiStore((s) => s.requestRoute);
   const keyConfigured = hasAiKey(settings);
 
   const busy = status === "thinking" || status === "streaming";
@@ -64,7 +70,19 @@ export function Composer() {
 
   function submit() {
     const text = value.trim();
-    if (text.length === 0 || busy || !keyConfigured) return;
+    if (text.length === 0 || !keyConfigured) return;
+
+    // Mid-run steering (W8): the composer stays live while a turn runs, and
+    // Enter queues instead of being swallowed. The loop folds the text in at
+    // its next step boundary, so the run redirects without losing the work it
+    // already did. Slash scaffolding is deliberately not applied here — a steer
+    // is a note to the running turn, not a new command.
+    if (busy) {
+      steer(text);
+      setValue("");
+      setSlash(null);
+      return;
+    }
 
     // `display` is what the user sees in the chat; `outgoing` is what the model receives.
     // `/plan` wrapping is internal scaffolding, so it must not leak into the bubble.
@@ -102,10 +120,16 @@ export function Composer() {
     submit();
   }
 
+  // Only a menu with something in it gets to own Enter. A token like "/xyz"
+  // matches nothing, so the menu ignores the key — and the composer used to
+  // swallow it anyway, leaving a message that simply could not be sent.
+  const slashMatches = slash === null ? [] : matchCommands(slash.query);
+  const slashMenuOpen = slash !== null && slashMatches.length > 0;
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (slash !== null) return; // let the slash menu handle Enter (insert highlighted)
+      if (slashMenuOpen) return; // the menu inserts the highlighted command
       submit();
     }
   }
@@ -147,33 +171,58 @@ export function Composer() {
   }
 
   const placeholder = busy
-    ? "Thinking…"
+    ? "Add a steer — it lands at the next step…"
     : keyConfigured
       ? "Describe what you want to plan…"
       : "Add an API key in Settings → AI";
 
   return (
-    <form onSubmit={handleSubmit} className="border-t border-border p-3">
-      <div className="relative flex items-end gap-2 rounded-xl border border-border bg-surface px-2.5 py-2 focus-within:border-primary">
+    <form onSubmit={handleSubmit} className="shrink-0 border-t border-border p-3">
+      {/* A queued steer has to be visible or it is indistinguishable from one
+          that was swallowed. Static by design — no entrance animation. */}
+      {busy && queuedSteer ? (
+        <p data-queued-steer className="mb-1.5 truncate pl-1 text-[11px] text-muted-foreground">
+          Queued for the next step: {queuedSteer}
+        </p>
+      ) : null}
+      <div
+        className={cn(
+          "relative flex items-end gap-2 rounded-lg border border-border bg-surface px-2.5 py-2 shadow-xs",
+          "transition-colors duration-fast focus-within:border-ring",
+          !keyConfigured && "bg-muted/60"
+        )}
+      >
         <textarea
           ref={textareaRef}
+          {...{ [COMPOSER_FOCUS_ATTR]: "" }}
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           rows={1}
           placeholder={placeholder}
           disabled={!keyConfigured}
-          className="max-h-[220px] min-h-[2.25rem] flex-1 resize-none bg-transparent py-1 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground focus-visible:shadow-none disabled:opacity-60"
+          className="max-h-[220px] min-h-[2.25rem] flex-1 resize-none bg-transparent py-1 text-sm leading-relaxed text-foreground outline-none placeholder:text-subtle disabled:cursor-not-allowed"
         />
         {busy ? (
-          <IconButton
-            icon={Square}
-            label="Stop"
-            variant="ghost"
-            size="sm"
-            onClick={() => stop()}
-            className="bg-destructive-soft text-destructive hover:brightness-[1.02]"
-          />
+          <>
+            {value.trim().length > 0 ? (
+              <IconButton
+                type="submit"
+                icon={SendHorizonal}
+                label="Queue this for the running turn"
+                variant="secondary"
+                size="sm"
+              />
+            ) : null}
+            <IconButton
+              icon={Square}
+              label="Stop"
+              variant="ghost"
+              size="sm"
+              onClick={() => stop()}
+              className="bg-destructive-soft text-destructive hover:brightness-[1.02]"
+            />
+          </>
         ) : (
           <IconButton
             type="submit"
@@ -186,7 +235,7 @@ export function Composer() {
         )}
 
         <AnimatePresence>
-          {slash ? (
+          {slashMenuOpen && slash ? (
             <SlashCommandMenu
               query={slash.query}
               anchorRect={anchorRect}
@@ -200,13 +249,39 @@ export function Composer() {
       {keyConfigured ? (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pl-1">
           <AutonomyMenu />
-          <p className="text-[11px] text-muted-foreground">
-            <kbd className="rounded border border-border bg-muted px-1 font-sans">↵</kbd> to send ·{" "}
-            <kbd className="rounded border border-border bg-muted px-1 font-sans">Shift+↵</kbd> for a new line
+          <p className="text-[11px] tabular-nums text-muted-foreground">
+            {busy ? (
+              <>
+                <kbd className="rounded-sm border border-border bg-muted px-1 font-sans">↵</kbd> to steer this
+                turn
+              </>
+            ) : (
+              <>
+                <kbd className="rounded-sm border border-border bg-muted px-1 font-sans">↵</kbd> to send ·{" "}
+                <kbd className="rounded-sm border border-border bg-muted px-1 font-sans">Shift+↵</kbd> for a new
+                line
+              </>
+            )}
             {value.length > 0 ? ` · ${value.length}` : ""}
           </p>
         </div>
-      ) : null}
+      ) : (
+        // Without a key the box is inert, so say where the switch is instead of
+        // leaving a dead textarea and a greyed-out send button.
+        <div className="mt-1.5 flex items-center justify-between gap-2 pl-1">
+          <p className="text-[11px] text-muted-foreground">
+            No provider key yet.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => requestRoute("settings")}
+          >
+            Open AI settings
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

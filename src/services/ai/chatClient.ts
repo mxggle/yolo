@@ -1,8 +1,10 @@
 import { fetch } from "@tauri-apps/plugin-http";
 import { hasAiKey } from "./aiClient";
+import { getProvider } from "./providerCatalog";
 import {
   buildChatRequest,
   extractErrorMessage,
+  isToolSchemaRejection,
   isUnsupportedTemperatureError,
   parseAiResponse,
   providerHttpError,
@@ -10,6 +12,23 @@ import {
   type ChatInput,
   type ParsedToolCall
 } from "./providers";
+
+export const AI_REQUEST_TIMEOUT_MS = 60_000;
+
+function requestDeadline(parent?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(parent?.reason);
+  if (parent?.aborted) controller.abort(parent.reason);
+  else parent?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException("AI request timed out", "TimeoutError")), AI_REQUEST_TIMEOUT_MS);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onAbort);
+    }
+  };
+}
 
 /**
  * Multi-turn text generation against the configured provider. Like
@@ -21,6 +40,19 @@ export async function generateChat(
   settings: AiSettings,
   input: ChatInput,
   signal?: AbortSignal
+): Promise<string> {
+  const deadline = requestDeadline(signal);
+  try {
+    return await generateChatWithSignal(settings, input, deadline.signal);
+  } finally {
+    deadline.cleanup();
+  }
+}
+
+async function generateChatWithSignal(
+  settings: AiSettings,
+  input: ChatInput,
+  signal: AbortSignal
 ): Promise<string> {
   if (!hasAiKey(settings)) {
     throw new Error("Add an API key in Settings → AI to use the assistant");
@@ -57,6 +89,13 @@ export async function generateChat(
     if (isUnsupportedTemperatureError(response.status, detail) && input.temperature !== undefined) {
       return generateChat(settings, { ...input, temperature: undefined }, signal);
     }
+    // The provider refused our function declarations. Retry once without them
+    // so the turn still completes over the JSON tool-call text protocol rather
+    // than dumping a schema-validation blob on the user.
+    if (isToolSchemaRejection(response.status, detail) && input.tools && input.tools.length > 0) {
+      warnToolSchemaFallback(settings.aiProvider, detail);
+      return generateChat(settings, { ...input, tools: undefined }, signal);
+    }
     throw providerHttpError(response.status, detail);
   }
 
@@ -65,6 +104,14 @@ export async function generateChat(
     return JSON.stringify({ tool_calls: toolCalls });
   }
   return text;
+}
+
+/** The retry keeps the user working, but the declarations still need fixing —
+ *  leave a trace in the console so it does not go unnoticed. */
+function warnToolSchemaFallback(provider: string, detail: string | null): void {
+  console.warn(
+    `[ai] ${provider} rejected the tool declarations; retrying without native tool calling. ${detail ?? ""}`.trim()
+  );
 }
 
 function isAbortError(error: unknown): boolean {
@@ -102,6 +149,19 @@ export async function streamChatV2(
   input: ChatInput,
   cb: StreamCallbacksV2
 ): Promise<{ text: string; toolCalls: ParsedToolCall[]; truncated: boolean }> {
+  const deadline = requestDeadline(cb.signal);
+  try {
+    return await streamChatV2WithSignal(settings, input, { ...cb, signal: deadline.signal });
+  } finally {
+    deadline.cleanup();
+  }
+}
+
+async function streamChatV2WithSignal(
+  settings: AiSettings,
+  input: ChatInput,
+  cb: StreamCallbacksV2
+): Promise<{ text: string; toolCalls: ParsedToolCall[]; truncated: boolean }> {
   if (!hasAiKey(settings)) {
     throw new Error("Add an API key in Settings → AI to use the assistant");
   }
@@ -133,6 +193,10 @@ export async function streamChatV2(
     if (isUnsupportedTemperatureError(response.status, detail) && input.temperature !== undefined) {
       return streamChatV2(settings, { ...input, temperature: undefined }, cb);
     }
+    if (isToolSchemaRejection(response.status, detail) && input.tools && input.tools.length > 0) {
+      warnToolSchemaFallback(settings.aiProvider, detail);
+      return streamChatV2(settings, { ...input, tools: undefined }, cb);
+    }
     throw providerHttpError(response.status, detail);
   }
 
@@ -151,7 +215,7 @@ export async function streamChatV2(
     return { text: full, toolCalls: parsed.toolCalls, truncated: parsed.truncated };
   }
 
-  const provider = settings.aiProvider;
+  const kind = getProvider(settings.aiProvider).kind;
   let acc = "";
   let truncated = false;
   const toolCalls: ParsedToolCall[] = [];
@@ -172,9 +236,8 @@ export async function streamChatV2(
     }
     if (typeof json !== "object" || json === null) return;
     const obj = json as Record<string, unknown>;
-    switch (provider) {
-      case "openai":
-      case "custom": {
+    switch (kind) {
+      case "openai": {
         const choices = (
           obj as {
             choices?: Array<{
@@ -279,6 +342,8 @@ export async function streamChatV2(
                 parts?: Array<{
                   text?: string;
                   functionCall?: { name?: string; args?: Record<string, unknown> };
+                  thoughtSignature?: string;
+                  thought_signature?: string;
                 }>;
               };
             }>;
@@ -293,7 +358,17 @@ export async function streamChatV2(
             cb.onToken?.(p.text);
           }
           if (p.functionCall && typeof p.functionCall.name === "string") {
-            toolCalls.push({ name: p.functionCall.name, args: p.functionCall.args ?? {} });
+            const thoughtSignature =
+              typeof p.thoughtSignature === "string"
+                ? p.thoughtSignature
+                : typeof p.thought_signature === "string"
+                  ? p.thought_signature
+                  : undefined;
+            toolCalls.push({
+              name: p.functionCall.name,
+              args: p.functionCall.args ?? {},
+              ...(thoughtSignature !== undefined ? { thoughtSignature } : {})
+            });
           }
         }
         break;

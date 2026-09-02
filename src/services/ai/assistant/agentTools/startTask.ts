@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { snapshot } from "./helpers";
 import { requireTask } from "./taskRef";
 import type { AgentTool, AgentToolDeps, ToolResult } from "./types";
 
@@ -9,6 +8,7 @@ export const startTaskTool: AgentTool = {
   name: "start_task",
   category: "write",
   destructive: false,
+  confirmInAuto: true,
   description: "Start a focus session on an existing task.",
   paramsHint: "task_id (required)",
   parameters: schema,
@@ -18,13 +18,11 @@ export const startTaskTool: AgentTool = {
       const found = requireTask(deps, args.task_id);
       if ("error" in found) return { ok: false, error: found.error };
       const task = found.task;
-      const before = snapshot(task);
       const result = await deps.store.startTask(task.id);
       if (result !== "started") return { ok: false, error: "start failed" };
       return {
         ok: true,
-        summary: `Started focus on "${task.title}"`,
-        undo: { kind: "restore_task", taskId: task.id, before }
+        summary: `Started focus on "${task.title}"`
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "invalid start" };

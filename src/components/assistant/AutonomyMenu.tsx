@@ -39,14 +39,14 @@ export function AutonomyMenu() {
           type="button"
           aria-label={`Autonomy: ${active.label}`}
           className={cn(
-            "inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5",
-            "text-[11px] font-medium text-muted-foreground outline-none transition-colors",
-            "hover:bg-muted hover:text-foreground focus-visible:shadow-ring"
+            "inline-flex h-6 items-center gap-1 rounded-md border border-border px-2",
+            "text-[11px] font-medium text-muted-foreground outline-none transition-colors duration-fast",
+            "hover:bg-muted hover:text-foreground"
           )}
         >
-          <ActiveIcon className="h-3 w-3" />
+          <ActiveIcon className="h-3 w-3" aria-hidden="true" />
           {active.label}
-          <ChevronDown className="h-3 w-3 opacity-60" />
+          <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
         </button>
       }
     >

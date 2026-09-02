@@ -12,6 +12,7 @@ import { cn } from "../../utils/cn";
 import { Button } from "../ui/Button";
 import { Dialog, DialogTitle } from "../ui/Dialog";
 import { Field, Input } from "../ui/Field";
+import { Tooltip } from "../ui/Tooltip";
 
 type CategoryDialogProps = {
   open: boolean;
@@ -93,19 +94,20 @@ export function CategoryDialog({ open, onClose, category }: CategoryDialogProps)
                 </button>
               );
             })}
-            <label
-              className="relative flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-dashed border-border-strong text-[10px] font-semibold text-muted-foreground"
-              title="Custom color"
-              style={{ backgroundColor: customColor }}
-            >
-              <input
-                type="color"
-                value={customColor}
-                onChange={(event) => setColor(event.target.value)}
-                className="absolute inset-0 cursor-pointer opacity-0"
-                aria-label="Custom color"
-              />
-            </label>
+            <Tooltip content="Custom color" side="top">
+              <label
+                className="relative flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-dashed border-border-strong text-micro font-semibold text-muted-foreground"
+                style={{ backgroundColor: customColor }}
+              >
+                <input
+                  type="color"
+                  value={customColor}
+                  onChange={(event) => setColor(event.target.value)}
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                  aria-label="Custom color"
+                />
+              </label>
+            </Tooltip>
           </div>
         </div>
 

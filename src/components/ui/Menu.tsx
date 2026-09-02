@@ -27,7 +27,7 @@ export function Menu({
           side={side}
           sideOffset={6}
           className={cn(
-            "z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-pop dark:ring-1 dark:ring-inset dark:ring-white/[0.05]",
+            "z-50 min-w-[200px] rounded-lg border border-border bg-surface p-1 shadow-pop dark:ring-1 dark:ring-inset dark:ring-white/[0.05]",
             "data-[state=open]:animate-scale-in",
             "data-[side=top]:origin-bottom data-[side=bottom]:origin-top",
             className
@@ -60,7 +60,7 @@ export function MenuItem({
       disabled={disabled}
       onSelect={() => onSelect?.()}
       className={cn(
-        "flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none",
+        "flex cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm outline-none",
         "transition-colors duration-fast",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
         danger
@@ -68,7 +68,7 @@ export function MenuItem({
           : "text-foreground data-[highlighted]:bg-muted data-[highlighted]:text-foreground"
       )}
     >
-      {Icon ? <Icon className="h-4 w-4 shrink-0" /> : null}
+      {Icon ? <Icon className="h-4 w-4 shrink-0" aria-hidden="true" /> : null}
       <span className="flex-1">{children}</span>
     </DropdownMenu.Item>
   );

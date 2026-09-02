@@ -15,6 +15,7 @@ import { recallConversationsTool } from "./recallConversations";
 import { revertChangesTool } from "./revertChanges";
 import { searchTasksTool } from "./searchTasks";
 import { startTaskTool } from "./startTask";
+import { z } from "zod";
 import type { AgentTool } from "./types";
 import { updateTaskTool } from "./updateTask";
 import type { ChatToolSpec } from "../../providers";
@@ -55,148 +56,40 @@ export function renderToolCatalog(): string {
   return lines.join("\n");
 }
 
-const STRING = { type: "string" };
-const NULLABLE_STRING = { type: "string", nullable: true };
-const NUMBER = { type: "number" };
-const BOOLEAN = { type: "boolean" };
-const PRIORITY = { type: "string", enum: ["low", "medium", "high"] };
-const TASK_STATUS = { type: "string", enum: ["todo", "doing", "paused", "done", "dropped"] };
-const DATE_OR_NULL = { type: "string", nullable: true };
-const TIME_OR_NULL = { type: "string", nullable: true };
+const executeProgramSchema = z.object({ code: z.string().min(1) });
 
-const NATIVE_PARAMETERS: Record<string, Record<string, unknown>> = {
-  list_tasks: {
-    type: "object",
-    properties: {
-      scope: { type: "string", enum: ["today", "overdue", "backlog", "all"] },
-      due_date: DATE_OR_NULL,
-      status: TASK_STATUS,
-      category: STRING,
-      undated: BOOLEAN
-    }
-  },
-  get_task: {
-    type: "object",
-    properties: { task_id: STRING },
-    required: ["task_id"]
-  },
-  search_tasks: {
-    type: "object",
-    properties: { query: STRING },
-    required: ["query"]
-  },
-  list_categories: {
-    type: "object",
-    properties: {}
-  },
-  get_calibration: {
-    type: "object",
-    properties: { category: STRING }
-  },
-  find_free_slots: {
-    type: "object",
-    properties: {
-      duration_minutes: NUMBER,
-      earliest: STRING,
-      latest: STRING
-    }
-  },
-  recall: {
-    type: "object",
-    properties: { query: STRING },
-    required: ["query"]
-  },
-  recall_conversations: {
-    type: "object",
-    properties: { query: STRING },
-    required: ["query"]
-  },
-  daily_summary: {
-    type: "object",
-    properties: { scope: STRING }
-  },
-  clarify: {
-    type: "object",
-    properties: {
-      question: STRING,
-      options: { type: "array", items: { type: "string" } }
-    },
-    required: ["question"]
-  },
-  create_task: {
-    type: "object",
-    properties: {
-      title: STRING,
-      description: NULLABLE_STRING,
-      category: STRING,
-      priority: PRIORITY,
-      estimated_minutes: NUMBER,
-      due_date: DATE_OR_NULL,
-      planned_start_time: TIME_OR_NULL,
-      planned_end_time: TIME_OR_NULL
-    },
-    required: ["title"]
-  },
-  update_task: {
-    type: "object",
-    properties: {
-      task_id: STRING,
-      title: STRING,
-      description: NULLABLE_STRING,
-      category: STRING,
-      priority: PRIORITY,
-      estimated_minutes: NUMBER,
-      due_date: DATE_OR_NULL,
-      planned_start_time: TIME_OR_NULL,
-      planned_end_time: TIME_OR_NULL,
-      status: TASK_STATUS
-    },
-    required: ["task_id"]
-  },
-  start_task: {
-    type: "object",
-    properties: { task_id: STRING },
-    required: ["task_id"]
-  },
-  pause_task: {
-    type: "object",
-    properties: {}
-  },
-  complete_task: {
-    type: "object",
-    properties: { task_id: STRING, note: STRING },
-    required: ["task_id"]
-  },
-  move_to_backlog: {
-    type: "object",
-    properties: { task_id: STRING },
-    required: ["task_id"]
-  },
-  drop_task: {
-    type: "object",
-    properties: { task_id: STRING },
-    required: ["task_id"]
-  },
-  revert_changes: {
-    type: "object",
-    properties: { scope: { type: "string", enum: ["last", "all"] } }
-  }
-};
+/**
+ * Emit plain JSON Schema (draft 2020-12) — what Anthropic and OpenAI document
+ * for tool parameters. Gemini's narrower OpenAPI subset is derived from this in
+ * `providers.ts`, so provider quirks stay in the provider layer and every tool
+ * keeps a single authored schema.
+ *
+ * Do not switch this to the `openapi-3.0` target: it renders bounds in the
+ * OpenAPI 3.0 spelling (`{minimum: 0, exclusiveMinimum: true}`), which is not
+ * valid JSON Schema and which Gemini rejects outright.
+ */
+function providerSchema(schema: z.ZodType<unknown>): Record<string, unknown> {
+  const generated = z.toJSONSchema(schema, {
+    target: "draft-2020-12",
+    io: "input",
+    reused: "inline",
+    unrepresentable: "any"
+  }) as Record<string, unknown>;
+  // Provider APIs expect a Schema Object, not a full JSON Schema document.
+  const { $schema: _schema, ...parameters } = generated;
+  return parameters;
+}
 
 export function nativeToolSpecs(): ChatToolSpec[] {
   const specs = AGENT_TOOLS.map((tool) => ({
     name: tool.name,
     description: tool.description,
-    parameters: NATIVE_PARAMETERS[tool.name] ?? { type: "object", properties: {} }
+    parameters: providerSchema(tool.parameters)
   }));
   specs.push({
     name: "execute_program",
     description: EXECUTE_PROGRAM_DESCRIPTION,
-    parameters: {
-      type: "object",
-      properties: { code: { type: "string" } },
-      required: ["code"]
-    }
+    parameters: providerSchema(executeProgramSchema)
   });
   return specs;
 }

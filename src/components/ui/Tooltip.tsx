@@ -41,7 +41,7 @@ export function Tooltip({
           side={side}
           sideOffset={6}
           className={cn(
-            "z-50 select-none rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-pop",
+            "z-50 max-w-[260px] select-none rounded-md bg-foreground px-2 py-1 text-xs font-medium leading-snug text-background shadow-pop",
             "data-[state=delayed-open]:animate-scale-in",
             "data-[side=top]:origin-bottom data-[side=bottom]:origin-top data-[side=left]:origin-right data-[side=right]:origin-left"
           )}

@@ -11,6 +11,7 @@ import { useMeasure } from "../../hooks/useMeasure";
 import type { WeekFocus } from "../../services/lifeService";
 import { formatDurationCompact } from "../../utils/duration";
 import { WEEKS_PER_YEAR, weekRange } from "../../utils/lifeWeeks";
+import { Tooltip } from "../ui/Tooltip";
 
 type LifeWeeksGridProps = {
   birthDate: string;
@@ -564,65 +565,114 @@ export function LifeWeeksGrid({
 
   const canPan = pannable();
 
+  const atFit = zoomPct <= 101;
+
   return (
-    <div ref={rootRef} className="relative h-full w-full">
-      <div ref={measureRef} className="absolute inset-0" aria-hidden="true" />
-      <canvas ref={baseRef} className="absolute inset-0 z-0" />
-      <canvas ref={fxRef} className="pointer-events-none absolute inset-0 z-10" />
+    <div ref={rootRef} className="flex h-full w-full flex-col">
+      {/* Chrome bar. These controls used to float over the grid on their own
+          little raft; anchoring them to a rule above it gives the card a
+          header, and gives the legend a home next to what it explains. */}
+      <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border pb-2.5">
+        <Legend />
+        {fitCell > 0 ? (
+          <div className="flex items-center gap-0.5">
+            <ZoomButton
+              label="Zoom out"
+              disabled={atFit}
+              onClick={() => setZoom(view.current.zoom / ZOOM_STEP)}
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </ZoomButton>
+            <Tooltip content="Reset to fit" side="top" disabled={atFit}>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                disabled={atFit}
+                className="min-w-[3.25rem] rounded-md px-1 py-1 text-xs font-medium tabular-nums text-muted-foreground outline-none transition-colors duration-fast hover:text-foreground focus-visible:shadow-ring disabled:opacity-60 disabled:hover:text-muted-foreground"
+              >
+                {zoomPct}%
+              </button>
+            </Tooltip>
+            <ZoomButton
+              label="Zoom in"
+              disabled={zoomPct >= Math.round(maxZoom * 100) - 1}
+              onClick={() => setZoom(view.current.zoom * ZOOM_STEP)}
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </ZoomButton>
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+            <ZoomButton label="Fit to screen" disabled={atFit} onClick={() => setZoom(1)}>
+              <Maximize2 className="h-3.5 w-3.5" />
+            </ZoomButton>
+          </div>
+        ) : null}
+      </div>
 
-      <div
-        ref={overlayRef}
-        className="absolute inset-0 z-20"
-        style={{ cursor: canPan ? (drag.current?.active ? "grabbing" : "grab") : "default", touchAction: "none" }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerLeave}
-      />
+      <div className="relative min-h-0 flex-1">
+        <div ref={measureRef} className="absolute inset-0" aria-hidden="true" />
+        <canvas ref={baseRef} className="absolute inset-0 z-0" />
+        <canvas ref={fxRef} className="pointer-events-none absolute inset-0 z-10" />
 
-      {/* Zoom controls */}
-      {fitCell > 0 ? (
-        <div className="absolute right-2 top-2 z-40 flex items-center gap-1 rounded-lg border border-border bg-surface/85 p-1 shadow-card backdrop-blur">
-          <ZoomButton
-            label="Zoom out"
-            disabled={zoomPct <= 101}
-            onClick={() => setZoom(view.current.zoom / ZOOM_STEP)}
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </ZoomButton>
-          <button
-            type="button"
-            onClick={() => setZoom(1)}
-            disabled={zoomPct <= 101}
-            className="min-w-[3rem] rounded-md px-1 text-[11px] font-medium tabular-nums text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground"
-            title="Reset to fit"
-          >
-            {zoomPct}%
-          </button>
-          <ZoomButton
-            label="Zoom in"
-            disabled={zoomPct >= Math.round(maxZoom * 100) - 1}
-            onClick={() => setZoom(view.current.zoom * ZOOM_STEP)}
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </ZoomButton>
-          <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
-          <ZoomButton label="Fit to screen" disabled={zoomPct <= 101} onClick={() => setZoom(1)}>
-            <Maximize2 className="h-3.5 w-3.5" />
-          </ZoomButton>
-        </div>
-      ) : null}
-
-      {tooltip ? (
-        <WeekTip
-          tip={tooltip}
-          birthDate={birthDate}
-          weeksLived={weeksLived}
-          currentWeekIndex={currentWeekIndex}
-          focusByWeek={focusByWeek}
+        <div
+          ref={overlayRef}
+          className="absolute inset-0 z-20"
+          style={{
+            cursor: canPan ? (drag.current?.active ? "grabbing" : "grab") : "default",
+            touchAction: "none"
+          }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerLeave={onPointerLeave}
         />
-      ) : null}
+
+        {tooltip ? (
+          <WeekTip
+            tip={tooltip}
+            birthDate={birthDate}
+            weeksLived={weeksLived}
+            currentWeekIndex={currentWeekIndex}
+            focusByWeek={focusByWeek}
+          />
+        ) : null}
+      </div>
     </div>
+  );
+}
+
+/** Names the four cell states the canvas draws, in the order they appear. */
+function Legend() {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+      <LegendSwatch className="bg-primary" label="Focused" />
+      <LegendSwatch
+        style={{ backgroundColor: "hsl(var(--primary) / 0.28)" }}
+        label="Lived"
+      />
+      <LegendSwatch className="bg-foreground" label="This week" />
+      <LegendSwatch className="bg-muted" label="To come" />
+    </div>
+  );
+}
+
+function LegendSwatch({
+  className,
+  style,
+  label
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+  label: string;
+}) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        className={`h-2.5 w-2.5 rounded-sm ring-1 ring-inset ring-black/10 dark:ring-white/20 ${className ?? ""}`}
+        style={style}
+        aria-hidden="true"
+      />
+      {label}
+    </span>
   );
 }
 
@@ -644,7 +694,7 @@ function ZoomButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+      className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:shadow-ring disabled:pointer-events-none disabled:opacity-40"
     >
       {children}
     </button>
@@ -687,11 +737,11 @@ function WeekTip({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-semibold text-foreground">{status}</span>
-        <span className="text-[10px] tabular-nums text-muted-foreground">
+        <span className="text-xs tabular-nums text-subtle">
           Wk {tip.week + 1} · age {Math.floor(tip.week / COLS)}
         </span>
       </div>
-      <div className="mt-0.5 text-[11px] text-muted-foreground">
+      <div className="mt-0.5 text-xs text-muted-foreground">
         {format(range.start, "MMM d")} – {format(inclusiveEnd, "MMM d, yyyy")}
       </div>
       {focus ? (
@@ -699,12 +749,12 @@ function WeekTip({
           <span className="text-sm font-semibold tabular-nums text-foreground">
             {formatDurationCompact(focus.seconds)}
           </span>
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             focus · {focus.sessions} {focus.sessions === 1 ? "session" : "sessions"}
           </span>
         </div>
       ) : isPast ? (
-        <div className="mt-1.5 border-t border-border pt-1.5 text-[10px] text-muted-foreground">
+        <div className="mt-1.5 border-t border-border pt-1.5 text-xs text-muted-foreground">
           No focus tracked
         </div>
       ) : null}

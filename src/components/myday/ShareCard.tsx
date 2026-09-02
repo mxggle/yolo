@@ -3,7 +3,7 @@ import { forwardRef } from "react";
 import { topFocusLine } from "../../services/share/shareModel";
 import type { DailyDebrief, TimeEntryWithTask, TodayStats } from "../../types";
 import { formatDateLabel, parseDateKey } from "../../utils/date";
-import { formatDurationCompact, formatSignedDurationCompact } from "../../utils/duration";
+import { formatDurationCompact } from "../../utils/duration";
 import { buildDonutModel, DONUT_CIRCUMFERENCE } from "./donutModel";
 import { buildTimelineModel, formatHourMark } from "./timelineLayout";
 
@@ -39,6 +39,15 @@ export const ShareCard = forwardRef<HTMLDivElement, ShareCardProps>(function Sha
   const hasPlan = stats.estimatedSeconds > 0;
   const highlight = topFocusLine(stats);
   const driftColor = stats.driftSeconds > 0 ? "#d97706" : INK;
+  // The direction belongs to the label, not to a sign on the number — the app
+  // states it the same way.
+  const driftLabel = !hasPlan
+    ? "no plan set"
+    : stats.driftSeconds === 0
+      ? "right on plan"
+      : stats.driftSeconds > 0
+        ? "over plan"
+        : "under plan";
 
   return (
     <div
@@ -81,9 +90,9 @@ export const ShareCard = forwardRef<HTMLDivElement, ShareCardProps>(function Sha
           sub={stats.droppedTaskCount > 0 ? `${stats.droppedTaskCount} dropped` : undefined}
         />
         <HeroStat
-          value={hasPlan ? formatSignedDurationCompact(stats.driftSeconds) : "—"}
+          value={hasPlan ? formatDurationCompact(Math.abs(stats.driftSeconds)) : "—"}
           valueColor={hasPlan ? driftColor : FAINT}
-          label={hasPlan ? (stats.driftSeconds >= 0 ? "over plan" : "under plan") : "no plan set"}
+          label={driftLabel}
         />
       </div>
 

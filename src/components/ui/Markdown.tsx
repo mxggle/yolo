@@ -9,14 +9,17 @@ export function Markdown({ content }: { content: string }) {
   const blocks = parseMarkdown(content);
 
   return (
-    <div className="space-y-2.5 text-sm leading-relaxed text-foreground">
+    // `break-words`: the assistant writes urls and ids that have no break
+    // opportunity, and the dock is a narrow rail — without this one long token
+    // widens the whole column.
+    <div className="space-y-2 break-words text-sm leading-relaxed text-foreground">
       {blocks.map((block, index) => {
         if (block.type === "heading") {
           const Tag = block.level === 2 ? "h4" : "h5";
           return (
             <Tag
               key={index}
-              className="text-xs font-semibold uppercase tracking-wide text-primary/80"
+              className="pt-1 text-micro font-semibold uppercase text-muted-foreground"
             >
               <Inline tokens={block.tokens} />
             </Tag>
@@ -72,7 +75,7 @@ function Inline({ tokens }: { tokens: InlineToken[] }) {
             return (
               <code
                 key={index}
-                className="rounded bg-muted px-1 py-0.5 font-mono text-[0.8em] text-foreground"
+                className="rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em] text-foreground ring-1 ring-inset ring-border"
               >
                 {token.value}
               </code>

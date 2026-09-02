@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { snapshot } from "./helpers";
 import type { AgentTool, AgentToolDeps, ToolResult } from "./types";
 
 const schema = z.object({});
@@ -8,6 +7,7 @@ export const pauseTaskTool: AgentTool = {
   name: "pause_task",
   category: "write",
   destructive: false,
+  confirmInAuto: true,
   description: "Pause the currently running focus task.",
   paramsHint: "{}",
   parameters: schema,
@@ -20,11 +20,9 @@ export const pauseTaskTool: AgentTool = {
       if (!running) {
         return { ok: true, summary: "No running task to pause" };
       }
-      const before = snapshot(running);
       return {
         ok: true,
-        summary: `Paused "${running.title}"`,
-        undo: { kind: "restore_task", taskId: running.id, before }
+        summary: `Paused "${running.title}"`
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "invalid pause" };

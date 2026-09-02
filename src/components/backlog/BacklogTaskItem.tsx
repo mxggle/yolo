@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTaskHighlight } from "../../hooks/useTaskHighlight";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { useTaskStore } from "../../stores/taskStore";
 import { useUiStore } from "../../stores/uiStore";
 import type { Task, TaskPriority } from "../../types";
@@ -25,14 +26,17 @@ import {
 } from "../../utils/backlogView";
 import { resolveCategoryColor } from "../../utils/category";
 import { cn } from "../../utils/cn";
+import { PRIORITY_LABEL, PRIORITY_ORDER } from "../../utils/taskLabels";
 import { formatDateLabel, toDateKey } from "../../utils/date";
 import { formatDurationCompact, parseEstimateMinutes } from "../../utils/duration";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { CategoryDot } from "../ui/CategoryDot";
-import { Field, Input, Select } from "../ui/Field";
+import { DateField } from "../ui/DateField";
+import { Field, Input } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import { SelectMenu } from "../ui/SelectMenu";
 
 export const priorityBadge: Record<
   TaskPriority,
@@ -108,6 +112,11 @@ export function BacklogTaskItem({
   }
 }
 
+/**
+ * How long an unscheduled task has been waiting. A bare "⧗ 14d" is a riddle,
+ * so the unit is spelled out — this is the one number on the row whose meaning
+ * isn't obvious from its neighbours.
+ */
 function AgeHint({ task }: { task: Task }) {
   const age = backlogAgeDays(task);
   if (task.due_date || age < BACKLOG_AGING_DAYS) return null;
@@ -115,13 +124,12 @@ function AgeHint({ task }: { task: Task }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 tabular-nums",
+        "inline-flex items-center gap-1",
         stale ? "font-medium text-warning" : "text-subtle"
       )}
-      title={`In backlog for ${age} days`}
     >
-      <Hourglass className="h-3 w-3" />
-      {age}d
+      <Hourglass className="h-3 w-3" aria-hidden="true" />
+      <span className="tabular-nums">{age}d</span> waiting
     </span>
   );
 }
@@ -143,7 +151,7 @@ function TaskMeta({ task }: { task: Task }) {
         {category?.name ?? "Inbox"}
       </span>
       <Badge variant={priorityBadge[task.priority]} dot>
-        {task.priority}
+        {PRIORITY_LABEL[task.priority]}
       </Badge>
       {task.estimated_minutes ? (
         <span className="tabular-nums">
@@ -234,9 +242,11 @@ function BacklogTaskCard({ task, onEdit }: { task: Task; onEdit: () => void }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* Soft emphasis only — the page-level Quick add is the lone gradient
-              moment; repeating it on every card turns the list into noise. */}
+        {/* Actions are revealed by hover or by tabbing into them, never
+            standing. Four live buttons on every row is what made this list
+            unreadable — the scheduling verbs are one keystroke away in the
+            menu, and "Today" stays as the one-click common case. */}
+        <div className="flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity duration-fast focus-within:opacity-100 group-hover:opacity-100">
           <Button
             type="button"
             size="sm"
@@ -246,28 +256,6 @@ function BacklogTaskCard({ task, onEdit }: { task: Task; onEdit: () => void }) {
             <CalendarCheck className="h-3.5 w-3.5" />
             Today
           </Button>
-          {!task.due_date ? (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => void actions.moveToTomorrow()}
-              >
-                <CalendarPlus className="h-3.5 w-3.5" />
-                Tomorrow
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => void actions.moveToNextWeek()}
-              >
-                <CalendarClock className="h-3.5 w-3.5" />
-                Next week
-              </Button>
-            </>
-          ) : null}
           <Button
             type="button"
             size="sm"
@@ -277,29 +265,19 @@ function BacklogTaskCard({ task, onEdit }: { task: Task; onEdit: () => void }) {
             <Play className="h-3.5 w-3.5" />
             Start
           </Button>
-          {/* Destructive/rare actions stay out of the way until the card is
-              hovered or focused, matching the list view's reveal pattern. */}
-          <div className="flex items-center gap-1 opacity-0 transition-opacity duration-fast focus-within:opacity-100 group-hover:opacity-100">
-            {task.due_date ? (
+          <Menu
+            align="end"
+            trigger={
               <IconButton
-                icon={Inbox}
-                label="Move to backlog"
+                icon={MoreHorizontal}
+                label={`More actions for ${task.title}`}
                 variant="secondary"
-                onClick={() => void actions.moveToBacklog()}
+                size="sm"
               />
-            ) : null}
-            <IconButton
-              icon={Pencil}
-              label="Edit backlog task"
-              variant="secondary"
-              onClick={onEdit}
-            />
-            <IconButton
-              icon={Trash2}
-              label="Delete backlog task"
-              onClick={() => void actions.remove()}
-            />
-          </div>
+            }
+          >
+            <ScheduleMenuItems task={task} onEdit={onEdit} />
+          </Menu>
         </div>
       </div>
     </div>
@@ -325,7 +303,7 @@ function BacklogBoardCard({ task, onEdit }: { task: Task; onEdit: () => void }) 
         <span className="-mr-1 -mt-1 shrink-0 opacity-0 transition-opacity duration-fast focus-within:opacity-100 group-hover:opacity-100">
           <Menu
             align="end"
-            trigger={<IconButton icon={MoreHorizontal} label="Task actions" />}
+            trigger={<IconButton icon={MoreHorizontal} label="Task actions" size="sm" />}
           >
             <ScheduleMenuItems task={task} onEdit={onEdit} />
           </Menu>
@@ -349,7 +327,7 @@ function BacklogTaskRow({ task, onEdit }: { task: Task; onEdit: () => void }) {
     <div
       ref={highlightRef}
       className={cn(
-        "group flex items-center gap-3 px-4 py-2.5 transition-colors duration-fast hover:bg-muted/50",
+        "@container group flex items-center gap-3 px-4 py-2.5 transition-colors duration-fast hover:bg-muted/50",
         highlighted && "bg-primary-soft/60"
       )}
     >
@@ -361,7 +339,12 @@ function BacklogTaskRow({ task, onEdit }: { task: Task; onEdit: () => void }) {
         {task.title}
       </span>
 
-      <div className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
+      {/* The meta cluster can't shrink (half a badge is worse than none), and
+          the group card around this list is `overflow-hidden` — so on a narrow
+          canvas it used to push Today and the menu straight off the row. It
+          drops out below ~30rem of row instead; the card view carries the same
+          facts with room to wrap. */}
+      <div className="hidden shrink-0 items-center gap-2.5 text-xs text-muted-foreground @[30rem]:flex">
         <AgeHint task={task} />
         {task.estimated_minutes ? (
           <span className="tabular-nums">
@@ -375,7 +358,7 @@ function BacklogTaskRow({ task, onEdit }: { task: Task; onEdit: () => void }) {
           </span>
         ) : null}
         <Badge variant={priorityBadge[task.priority]} dot>
-          {task.priority}
+          {PRIORITY_LABEL[task.priority]}
         </Badge>
       </div>
 
@@ -386,7 +369,7 @@ function BacklogTaskRow({ task, onEdit }: { task: Task; onEdit: () => void }) {
         </Button>
         <Menu
           align="end"
-          trigger={<IconButton icon={MoreHorizontal} label="Task actions" />}
+          trigger={<IconButton icon={MoreHorizontal} label="Task actions" size="sm" />}
         >
           <ScheduleMenuItems task={task} onEdit={onEdit} />
         </Menu>
@@ -412,6 +395,9 @@ export function BacklogTaskEditor({
 }) {
   const categories = useTaskStore((state) => state.categories);
   const updateTask = useTaskStore((state) => state.updateTask);
+  const startWeekOnMonday = useSettingsStore(
+    (state) => state.settings.startWeekOnMonday
+  );
 
   const [title, setTitle] = useState(task.title);
   const [categoryId, setCategoryId] = useState(task.category_id ?? "inbox");
@@ -430,57 +416,85 @@ export function BacklogTaskEditor({
     if (result.ok) onClose();
   }
 
+  // Enter commits, Escape backs out — the keys an inline editor is expected to
+  // answer. Only on the text fields: inside the category or date popovers,
+  // Escape belongs to the popover.
+  const onFieldKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (title.trim()) void save();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+    }
+  };
+
   return (
     <div
       className={cn(
-        "p-4",
+        "@container p-4",
         framed && "rounded-xl border border-border bg-surface shadow-card"
       )}
     >
+      {/* Five columns need 818px before the title gets anything, so the row
+          is gated on this editor's own width — a viewport breakpoint fired at
+          1024px of *window*, while the Canvas column it sits in can be half
+          that with the Thread open, and the row spilled out of the page. */}
       <div
         className={cn(
           "grid gap-3",
-          !stacked && "lg:grid-cols-[minmax(220px,1fr)_160px_120px_120px_150px]"
+          !stacked && "@[52rem]:grid-cols-[minmax(220px,1fr)_160px_120px_120px_150px]"
         )}
       >
         <Field label="Title">
-          <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+          <Input
+            value={title}
+            autoFocus
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={onFieldKeyDown}
+            onChange={(event) => setTitle(event.target.value)}
+          />
         </Field>
         <Field label="Category">
-          <Select
+          <SelectMenu
+            label="Category"
             value={categoryId}
-            onChange={(event) => setCategoryId(event.target.value)}
-          >
-            {categories.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
+            onChange={setCategoryId}
+            options={categories.map((item) => ({
+              value: item.id,
+              label: item.name,
+              adornment: <CategoryDot color={item.color} />
+            }))}
+          />
         </Field>
         <Field label="Priority">
-          <Select
+          <SelectMenu
+            label="Priority"
             value={priority}
-            onChange={(event) => setPriority(event.target.value as TaskPriority)}
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </Select>
+            onChange={setPriority}
+            options={PRIORITY_ORDER.map((value) => ({
+              value,
+              label: PRIORITY_LABEL[value]
+            }))}
+          />
         </Field>
         <Field label="Estimate (min)">
           <Input
             type="number"
             min="1"
             value={estimate}
+            onKeyDown={onFieldKeyDown}
             onChange={(event) => setEstimate(event.target.value)}
           />
         </Field>
         <Field label="Due date" hint="Empty keeps it in the backlog">
-          <Input
-            type="date"
+          <DateField
+            label="Due date"
             value={dueDate}
-            onChange={(event) => setDueDate(event.target.value)}
+            onChange={setDueDate}
+            placeholder="No date"
+            clearable
+            startWeekOnMonday={startWeekOnMonday}
           />
         </Field>
       </div>

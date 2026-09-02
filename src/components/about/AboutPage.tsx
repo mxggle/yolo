@@ -16,6 +16,7 @@ import logoSrc from "../../assets/logo.png";
 import { openExternal } from "../../utils/openExternal";
 import { Badge } from "../ui/Badge";
 import { PageHeader, SettingsSection } from "../ui/PageHeader";
+import { surfaceCard } from "../ui/Card";
 
 // ── Project links ──────────────────────────────────────────────────────────
 const REPO_URL = "https://github.com/mxggle/yolo";
@@ -63,7 +64,9 @@ export function AboutPage() {
 
   return (
     <div className="h-full overflow-y-auto px-6 py-7">
-      <div className="mx-auto max-w-3xl">
+      {/* `@container`: this page is a column beside the thread, so its rows
+          reflow against the column rather than the window. */}
+      <div className="@container mx-auto max-w-3xl">
         <PageHeader
           icon={Info}
           eyebrow="About"
@@ -73,12 +76,12 @@ export function AboutPage() {
 
         <div className="grid gap-5">
           {/* ── Identity ──────────────────────────────────────────────────── */}
-          <section className="rounded-xl border border-border bg-surface p-6 shadow-card">
+          <section className={`${surfaceCard} p-6`}>
             <div className="flex items-center gap-4">
               <img
                 src={logoSrc}
                 alt="Yolo logo"
-                className="h-16 w-16 shrink-0 rounded-2xl object-contain"
+                className="h-16 w-16 shrink-0 rounded-xl object-contain"
               />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -106,7 +109,7 @@ export function AboutPage() {
             title="How Yolo works"
             description="Plan the day. Run one focus. Review the truth."
           >
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 @[560px]:grid-cols-3">
               <Pillar
                 icon={CalendarDays}
                 title="Plan"
@@ -196,7 +199,7 @@ function Pillar({
   text: string;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface-2/40 p-4">
+    <div className="rounded-lg border border-border bg-surface-2/60 p-4">
       <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary-soft-foreground">
         <Icon className="h-4 w-4" />
       </div>
@@ -240,8 +243,12 @@ function LinkRow({
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-medium tabular-nums text-foreground">{value}</dd>
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      {/* Bundle identifiers have no break opportunity — ellipsize rather than
+          push the card wider than the column. */}
+      <dd className="min-w-0 truncate font-medium tabular-nums text-foreground">
+        {value}
+      </dd>
     </div>
   );
 }

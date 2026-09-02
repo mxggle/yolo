@@ -11,6 +11,7 @@ const conditional = {
   destructive: false,
   destructiveFor: (args: unknown) => (args as { status?: string })?.status === "dropped"
 } as AgentTool;
+const confirmationOnly = { category: "write", destructive: false, confirmInAuto: true } as AgentTool;
 
 describe("needsConfirm", () => {
   it("never confirms read tools", () => {
@@ -29,6 +30,11 @@ describe("needsConfirm", () => {
   it("auto executes reversible writes, confirms destructive", () => {
     expect(needsConfirm(write, "auto")).toBe(false);
     expect(needsConfirm(destructive, "auto")).toBe(true);
+  });
+
+  it("auto confirms non-destructive multi-entity writes that lack complete undo", () => {
+    expect(isDestructive(confirmationOnly, {})).toBe(false);
+    expect(needsConfirm(confirmationOnly, "auto", {})).toBe(true);
   });
 
   it("auto confirms a conditionally-destructive call only for the risky args", () => {

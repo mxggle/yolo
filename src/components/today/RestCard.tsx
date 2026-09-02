@@ -10,6 +10,7 @@ import { AmbientScene } from "../ambient/AmbientScene";
 import { getClockLayout } from "./clocks/registry";
 import { FocusButton } from "./FocusButton";
 import { RestClock } from "./RestClock";
+import { Tooltip } from "../ui/Tooltip";
 
 /**
  * The minimized rest surface: the in-pane counterpart to the fullscreen rest
@@ -52,29 +53,33 @@ export function RestCard({ onExpand }: { onExpand?: () => void } = {}) {
   return (
     // Frameless, like CurrentFocus: the Focus pane supplies the card chrome so
     // the ambient scene bleeds to its edges.
+    // Same floor as CurrentFocus, for the same reason: the card has to fit the
+    // shortest row the canvas can hand it (~434px at the window's 640px minimum
+    // height) or `overflow-hidden` eats the control shelf.
     <div
-      className="relative flex h-full min-h-[460px] flex-col overflow-hidden"
+      className="relative flex h-full min-h-[420px] flex-col overflow-hidden"
       style={restAccentStyle()}
     >
       {/* Header band — a wash in the rest accent, matching the focus card. */}
       <div className="bg-gradient-to-b from-[hsl(var(--focus-accent)/0.10)] to-transparent px-6 pt-5 pb-4">
         <div className="flex items-center gap-2">
           <Coffee className="h-3.5 w-3.5 text-[hsl(var(--focus-accent))]" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-micro font-semibold uppercase text-muted-foreground">
             Resting
           </span>
           <div className="ml-auto -my-1 -mr-1.5 flex items-center gap-0.5">
             <AmbientControls align="end" />
             {onExpand ? (
-              <button
-                type="button"
-                onClick={onExpand}
-                aria-label="Expand rest to full screen"
-                title="Full-screen rest"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:shadow-ring"
-              >
-                <Maximize2 className="h-4 w-4" />
-              </button>
+              <Tooltip content="Full-screen rest" side="top">
+                <button
+                  type="button"
+                  onClick={onExpand}
+                  aria-label="Expand rest to full screen"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-fast hover:bg-surface-2 hover:text-foreground"
+                >
+                  <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : null}
           </div>
         </div>
@@ -104,8 +109,11 @@ export function RestCard({ onExpand }: { onExpand?: () => void } = {}) {
           />
         </div>
 
+        {/* `max-h-full`: the face is a 0–100 viewBox, so a flattened box draws
+            a smaller circle — without it the square kept its width and had its
+            arcs sliced off by the stage's `overflow-hidden`. */}
         <div
-          className={clockLayout === "orb" ? "relative aspect-square" : "relative"}
+          className={clockLayout === "orb" ? "relative aspect-square max-h-full" : "relative"}
           style={
             clockLayout === "orb"
               ? { width: "clamp(184px, 64%, 256px)", containerType: "inline-size" }
@@ -133,7 +141,6 @@ export function RestCard({ onExpand }: { onExpand?: () => void } = {}) {
           variant="glass"
           className="min-w-0 flex-1 px-3"
           aria-label="Add 5 minutes"
-          title="Add 5 minutes"
           onClick={() => extendRest(5)}
         >
           <Plus className="h-4 w-4 shrink-0" />

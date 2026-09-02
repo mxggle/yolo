@@ -9,6 +9,7 @@ import {
   backlogAgeDays
 } from "../../utils/backlogView";
 import { cn } from "../../utils/cn";
+import { PRIORITY_LABEL, PRIORITY_ORDER } from "../../utils/taskLabels";
 import { formatDateLabel } from "../../utils/date";
 import { formatDurationCompact } from "../../utils/duration";
 import { Badge } from "../ui/Badge";
@@ -16,6 +17,7 @@ import { Button } from "../ui/Button";
 import { CategoryDot } from "../ui/CategoryDot";
 import { IconButton } from "../ui/IconButton";
 import { Menu } from "../ui/Menu";
+import { surfaceCard } from "../ui/Card";
 import {
   BacklogTaskEditor,
   priorityBadge,
@@ -24,12 +26,12 @@ import {
 } from "./BacklogTaskItem";
 
 const headerCell =
-  "px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground";
+  "px-3 py-2.5 text-left text-micro font-semibold uppercase text-muted-foreground";
 
 /** Dense data table for one backlog group; every column at a glance. */
 export function BacklogTaskTable({ tasks }: { tasks: Task[] }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-card">
+    <div className={`overflow-x-auto ${surfaceCard}`}>
       <table className="w-full min-w-[640px] text-sm">
         <thead>
           <tr className="border-b border-border">
@@ -104,11 +106,16 @@ function BacklogTableRow({ task }: { task: Task }) {
         highlighted && "bg-primary-soft/60"
       )}
     >
-      <td className="max-w-[320px] py-2.5 pl-4 pr-3">
-        <span className="flex items-center gap-2.5">
+      {/* The cap lives on the inner box, not the cell: `max-width` on a `td` is
+          ignored by auto table layout, and without `min-w-0` the title was a
+          flex item at its full intrinsic width — so a long (or CJK, which has
+          no spaces to break on) title stretched the table instead of
+          ellipsizing. */}
+      <td className="py-2.5 pl-4 pr-3">
+        <span className="flex max-w-[320px] items-center gap-2.5">
           <CategoryDot color={category?.color} />
           <span
-            className="truncate font-medium text-foreground"
+            className="min-w-0 truncate font-medium text-foreground"
             title={task.title}
           >
             {task.title}
@@ -137,7 +144,7 @@ function BacklogTableRow({ task }: { task: Task }) {
       </td>
       <td className="whitespace-nowrap px-3 py-2.5">
         <Badge variant={priorityBadge[task.priority]} dot>
-          {task.priority}
+          {PRIORITY_LABEL[task.priority]}
         </Badge>
       </td>
       <td className="whitespace-nowrap py-1.5 pl-3 pr-2">
@@ -153,7 +160,7 @@ function BacklogTableRow({ task }: { task: Task }) {
           </Button>
           <Menu
             align="end"
-            trigger={<IconButton icon={MoreHorizontal} label="Task actions" />}
+            trigger={<IconButton icon={MoreHorizontal} label="Task actions" size="sm" />}
           >
             <ScheduleMenuItems task={task} onEdit={() => setEditing(true)} />
           </Menu>

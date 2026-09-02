@@ -68,6 +68,18 @@ describe("revertToolCall", () => {
     );
   });
 
+  it("keeps a historical estimate valid when more time has since been recorded", async () => {
+    const s = store();
+    s.getTaskDurationSeconds = vi.fn(async () => 49 * 60);
+    const staleEstimate = { ...before, estimated_minutes: 30 };
+
+    const res = await revertToolCall(rec({ kind: "restore_task", taskId: "t1", before: staleEstimate }), s);
+
+    expect(res.ok).toBe(true);
+    expect(s.updateTask).toHaveBeenCalledWith("t1", expect.objectContaining({ estimated_minutes: 49 }));
+    expect(res.message).toContain("kept its estimate at 49m");
+  });
+
   it("delete_task removes a created task", async () => {
     const s = store();
     await revertToolCall(rec({ kind: "delete_task", taskId: "t9" }), s);

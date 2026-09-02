@@ -2,6 +2,8 @@ import { cn } from "../../utils/cn";
 
 type ProgressProps = {
   value: number;
+  /** Accessible name when no visible `label` is rendered. */
+  ariaLabel?: string;
   overrun?: boolean;
   label?: string;
   className?: string;
@@ -12,6 +14,7 @@ export function Progress({
   value,
   overrun,
   label,
+  ariaLabel,
   className,
   size = "md"
 }: ProgressProps) {
@@ -26,12 +29,13 @@ export function Progress({
       ) : null}
       <div
         className={cn(
-          "overflow-hidden rounded-full bg-muted shadow-[inset_0_1px_2px_rgba(17,24,39,0.08)]",
+          "overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border/60",
           size === "sm" ? "h-1.5" : "h-2.5"
         )}
       >
         <div
           role="progressbar"
+          aria-label={label ? undefined : ariaLabel}
           aria-valuenow={Math.round(pct)}
           aria-valuemin={0}
           aria-valuemax={100}

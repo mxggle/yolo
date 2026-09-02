@@ -23,9 +23,17 @@ import {
   DialogDescription,
   DialogTitle
 } from "../ui/Dialog";
-import { Field, Input, Select } from "../ui/Field";
+import { CategoryDot } from "../ui/CategoryDot";
+import { Field, Input } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
 import { SegmentedControl } from "../ui/SegmentedControl";
+import { SelectMenu, type SelectOption } from "../ui/SelectMenu";
+
+const PRIORITY_OPTIONS: SelectOption<TaskPriority>[] = [
+  { value: "high", label: "High" },
+  { value: "medium", label: "Medium" },
+  { value: "low", label: "Low" }
+];
 
 type Destination = "backlog" | "today";
 
@@ -126,7 +134,7 @@ export function QuickAddDialog() {
             <DialogTitle>Quick add</DialogTitle>
             <DialogDescription className="mt-0.5">
               Press{" "}
-              <kbd className="rounded border border-border bg-muted px-1 py-px font-sans text-[10px] font-medium text-muted-foreground">
+              <kbd className="rounded-sm border border-border bg-muted px-1 py-px font-sans text-[10px] font-medium text-muted-foreground">
                 {shortcutLabel}
               </kbd>{" "}
               to open this from anywhere.
@@ -147,7 +155,9 @@ export function QuickAddDialog() {
                 ? "Capture a task or idea — AI fills in the details"
                 : "Capture a task or idea…"
             }
-            className="h-11 min-w-0 flex-1 text-base"
+            controlSize="lg"
+            aria-label="Task or idea"
+            className="min-w-0 flex-1"
           />
           <Button
             type="submit"
@@ -155,10 +165,10 @@ export function QuickAddDialog() {
             loading={pending}
             disabled={!title.trim()}
           >
-            {pending ? null : aiEnabled ? (
-              <Sparkles className="h-4 w-4" />
+            {aiEnabled ? (
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
             ) : (
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
             )}
             Add
           </Button>
@@ -169,7 +179,7 @@ export function QuickAddDialog() {
             type="button"
             onClick={() => setAdvancedOpen((value) => !value)}
             aria-expanded={advancedOpen}
-            className="flex items-center gap-1 rounded text-xs font-medium text-muted-foreground outline-none transition-colors duration-fast hover:text-foreground focus-visible:shadow-ring"
+            className="flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground outline-none transition-colors duration-fast hover:text-foreground"
           >
             <ChevronDown
               className={`h-3.5 w-3.5 transition-transform duration-fast ${
@@ -191,6 +201,7 @@ export function QuickAddDialog() {
           <div className="grid gap-4 border-t border-border bg-surface-2/60 px-5 py-4 md:grid-cols-[auto_1fr_140px_120px]">
             <Field label="Destination">
               <SegmentedControl<Destination>
+                label="Destination"
                 value={destination}
                 onChange={setDestination}
                 segments={[
@@ -200,28 +211,24 @@ export function QuickAddDialog() {
               />
             </Field>
             <Field label="Category">
-              <Select
+              <SelectMenu
+                label="Category"
                 value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
-              >
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </Select>
+                onChange={setCategoryId}
+                options={categories.map((category) => ({
+                  value: category.id,
+                  label: category.name,
+                  adornment: <CategoryDot color={category.color} />
+                }))}
+              />
             </Field>
             <Field label="Priority">
-              <Select
+              <SelectMenu
+                label="Priority"
                 value={priority}
-                onChange={(event) =>
-                  setPriority(event.target.value as TaskPriority)
-                }
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </Select>
+                onChange={setPriority}
+                options={PRIORITY_OPTIONS}
+              />
             </Field>
             <Field label="Estimate (min)">
               <Input

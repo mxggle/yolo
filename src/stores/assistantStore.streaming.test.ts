@@ -90,7 +90,8 @@ vi.mock("./taskStore", () => ({ useTaskStore: { getState: () => taskState } }));
 
 const uiState = {
   addToast: vi.fn(),
-  confirm: vi.fn().mockResolvedValue(true)
+  confirm: vi.fn().mockResolvedValue(true),
+  applyViewIntent: vi.fn()
 };
 vi.mock("./uiStore", () => ({ useUiStore: { getState: () => uiState } }));
 

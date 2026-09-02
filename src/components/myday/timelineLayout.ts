@@ -27,6 +27,15 @@ export type TimelineModel = {
   hourMarks: number[];
   blocks: TimelineBlock[];
   empty: boolean;
+  /** Clock label of the first and last moment with activity. */
+  firstLabel: string | null;
+  lastLabel: string | null;
+  /** Seconds covered by at least one session — overlaps counted once. */
+  trackedSeconds: number;
+  /** Seconds the whole hour window spans. */
+  windowSeconds: number;
+  /** Position of `now` in the window (0–100), or null when it sits outside. */
+  nowPct: number | null;
 };
 
 /** Default window when there is nothing to show (a normal working day). */
@@ -96,7 +105,12 @@ export function buildTimelineModel(
       endHour: DEFAULT_END_HOUR,
       hourMarks: buildHourMarks(DEFAULT_START_HOUR, DEFAULT_END_HOUR),
       blocks: [],
-      empty: true
+      empty: true,
+      firstLabel: null,
+      lastLabel: null,
+      trackedSeconds: 0,
+      windowSeconds: (DEFAULT_END_HOUR - DEFAULT_START_HOUR) * 3600,
+      nowPct: null
     };
   }
 
@@ -123,13 +137,57 @@ export function buildTimelineModel(
     running: item.running
   }));
 
+  const nowOffset = (nowMs - windowStartMs) / windowMs;
+
   return {
     startHour,
     endHour,
     hourMarks: buildHourMarks(startHour, endHour),
     blocks,
-    empty: false
+    empty: false,
+    firstLabel: formatClock(minStart),
+    lastLabel: formatClock(maxEnd),
+    trackedSeconds: mergedSeconds(clamped),
+    windowSeconds: windowMs / 1000,
+    nowPct: nowOffset >= 0 && nowOffset <= 1 ? nowOffset * 100 : null
   };
+}
+
+/**
+ * Wall-clock seconds with at least one session running. Two sessions logged
+ * over the same minutes only spent that minute once, so summing durations
+ * would overstate how much of the day was actually covered.
+ */
+function mergedSeconds(spans: { start: number; end: number }[]): number {
+  const sorted = [...spans].sort((a, b) => a.start - b.start);
+  let total = 0;
+  let cursor = -Infinity;
+  for (const span of sorted) {
+    const from = Math.max(span.start, cursor);
+    if (span.end > from) {
+      total += span.end - from;
+      cursor = span.end;
+    }
+  }
+  return Math.round(total / 1000);
+}
+
+/**
+ * Ink for text drawn on top of a user-chosen category color. Categories can be
+ * any hex, so a fixed white label goes unreadable on the pale end of the
+ * palette; this picks the side of the block's own luminance that reads.
+ */
+export function blockInk(color: string): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!hex) return "#ffffff";
+  const value = Number.parseInt(hex[1], 16);
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((c) => {
+    const srgb = c / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance =
+    0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return luminance > 0.42 ? "#141210" : "#ffffff";
 }
 
 /** Formats an axis hour (0–24) as a compact 12-hour label, e.g. 9a, 12p, 6p. */

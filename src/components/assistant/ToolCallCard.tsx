@@ -4,6 +4,7 @@ import type { ToolCallRecord } from "../../services/ai/assistant/agentTools/type
 import { toolCallDisplay } from "../../services/ai/assistant/toolDisplay";
 import { useTaskStore } from "../../stores/taskStore";
 import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 
 const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   create_task: Check,
@@ -63,7 +64,13 @@ export function ToolCallCard({ call, onApply, onDismiss, onRevert }: ToolCallCar
           ) : null}
         </div>
         {canRevert ? (
-          <Button size="sm" variant="ghost" onClick={onRevert} aria-label="Revert tool call">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="shrink-0"
+            onClick={onRevert}
+            aria-label="Revert tool call"
+          >
             <RotateCcw className="h-3.5 w-3.5" />
             Revert
           </Button>
@@ -72,6 +79,7 @@ export function ToolCallCard({ call, onApply, onDismiss, onRevert }: ToolCallCar
           <Button
             size="sm"
             variant={call.destructive ? "danger" : "ghost"}
+            className="shrink-0"
             onClick={onApply}
             aria-label="Apply tool call"
           >
@@ -85,7 +93,7 @@ export function ToolCallCard({ call, onApply, onDismiss, onRevert }: ToolCallCar
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-border bg-surface px-3 py-2.5 text-sm shadow-xs">
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-sm shadow-xs">
       <div className="flex items-center gap-2.5">
         <Icon className={"h-4 w-4 shrink-0 " + (call.destructive ? "text-destructive" : "text-primary")} />
         <div className="min-w-0 flex-1">
@@ -102,9 +110,13 @@ export function ToolCallCard({ call, onApply, onDismiss, onRevert }: ToolCallCar
           <p className="truncate text-xs text-muted-foreground">{display.detail ?? display.summary}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={onDismiss} aria-label="Dismiss tool call">
-            <X className="h-3.5 w-3.5" />
-          </Button>
+          <IconButton
+            icon={X}
+            label="Dismiss tool call"
+            variant="ghost"
+            size="sm"
+            onClick={onDismiss}
+          />
           <Button size="sm" variant={call.destructive ? "danger" : "primary"} onClick={onApply}>
             Apply
           </Button>
@@ -124,7 +136,7 @@ function ToolStatusBadge({ status }: { status: ToolCallRecord["status"] }) {
   }
   if (status === "failed") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive-soft px-2 py-0.5 text-xs font-medium text-destructive">
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive-soft px-2 py-0.5 text-xs font-medium text-destructive-soft-foreground">
         <AlertCircle className="h-3 w-3" /> Failed
       </span>
     );

@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { ArrowRight, Hourglass, Pencil } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useTaskStore } from "../../stores/taskStore";
@@ -14,10 +14,12 @@ import { toDateKey } from "../../utils/date";
 import { formatDurationCompact } from "../../utils/duration";
 import { computeLifeProgress, weekRange } from "../../utils/lifeWeeks";
 import { Button } from "../ui/Button";
+import { CategoryDot } from "../ui/CategoryDot";
 import { PageHeader } from "../ui/PageHeader";
 import { Skeleton } from "../ui/Skeleton";
 import { LifeSetup } from "./LifeSetup";
 import { LifeWeeksGrid } from "./LifeWeeksGrid";
+import { surfaceCard } from "../ui/Card";
 
 export type LifeNavTarget = "today" | "history" | "plan";
 
@@ -90,7 +92,7 @@ export function LifePage({ onNavigate }: LifePageProps) {
             title="Your life in weeks"
             description="Set your details to see every week of your life as a grid."
           />
-          <section className="rounded-xl border border-border bg-surface p-5 shadow-card">
+          <section className={`${surfaceCard} p-5`}>
             <LifeSetup
               birthDate={birthDate}
               lifeExpectancyYears={lifeExpectancyYears}
@@ -109,7 +111,10 @@ export function LifePage({ onNavigate }: LifePageProps) {
   const activeWeek = hoveredWeek ?? selectedWeek ?? defaultWeek;
 
   return (
-    <div className="flex h-full flex-col px-6 py-5">
+    // `@container`: the grid/aside split below reflows against this column, not
+    // the window — the canvas sits beside the thread, so a 1400px window can
+    // still leave this page ~500px wide.
+    <div className="@container flex h-full flex-col px-6 py-5">
       <PageHeader
         icon={Hourglass}
         eyebrow="Memento Mori"
@@ -123,7 +128,7 @@ export function LifePage({ onNavigate }: LifePageProps) {
       />
 
       {editing ? (
-        <section className="mb-4 rounded-xl border border-border bg-surface p-5 shadow-card">
+        <section className={`mb-4 ${surfaceCard} p-5`}>
           <LifeSetup
             birthDate={birthDate}
             lifeExpectancyYears={lifeExpectancyYears}
@@ -134,9 +139,15 @@ export function LifePage({ onNavigate }: LifePageProps) {
         </section>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 gap-5">
+      {/* Side by side only while the column can hold both: the fixed 300px
+          aside plus a grid narrow enough to need panning is worse than reading
+          them one under the other, so below that the pair stacks and this
+          wrapper becomes the page's scroll container. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto @[780px]:flex-row @[780px]:overflow-hidden">
         {/* The grid */}
-        <section className="flex min-w-0 flex-1 flex-col rounded-xl border border-border bg-surface p-4 shadow-card">
+        <section
+          className={`flex min-h-[360px] min-w-0 flex-1 flex-col ${surfaceCard} p-4 @[780px]:min-h-0`}
+        >
           <div className="min-h-0 flex-1">
             <LifeWeeksGrid
               birthDate={birthDate}
@@ -152,9 +163,15 @@ export function LifePage({ onNavigate }: LifePageProps) {
           </div>
         </section>
 
-        {/* Context + inspector */}
-        <aside className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto">
-          <section className="rounded-xl border border-border bg-surface p-4 shadow-card">
+        {/* Context + inspector. Both cards run the same rhythm — a micro-caps
+            heading with a tabular counterweight, a rule, then the content —
+            so the column reads as one panel split in two. Full width when the
+            pair is stacked; it only scrolls on its own once it is a column. */}
+        <aside className="flex w-full shrink-0 flex-col gap-4 @[780px]:w-[300px] @[780px]:overflow-y-auto">
+          <AsideCard
+            title="Weeks"
+            meta={`Age ${progress.ageYears}`}
+          >
             <div className="grid grid-cols-3 gap-2">
               <Stat label="Lived" value={progress.weeksLived.toLocaleString()} />
               <Stat
@@ -171,14 +188,14 @@ export function LifePage({ onNavigate }: LifePageProps) {
               />
             </div>
             <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
-              You're {progress.ageYears} — about{" "}
+              About{" "}
               <span className="font-semibold text-foreground">
                 {progress.yearsRemaining}
               </span>{" "}
               {progress.yearsRemaining === 1 ? "year" : "years"} left. Don't waste
               the squares.
             </p>
-          </section>
+          </AsideCard>
 
           <WeekInspector
             birthDate={birthDate}
@@ -190,8 +207,6 @@ export function LifePage({ onNavigate }: LifePageProps) {
             onOpenToday={() => onNavigate?.("today")}
             onInspectHistory={() => inspectInHistory(activeWeek)}
           />
-
-          <Legend />
         </aside>
       </div>
     </div>
@@ -234,21 +249,13 @@ function WeekInspector({
       : `In ${distance} ${distance === 1 ? "week" : "weeks"}`;
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-4 shadow-card">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {status}
-        </span>
-        <span className="text-[11px] tabular-nums text-muted-foreground">
-          Week {weekIndex + 1} · age {Math.floor(weekIndex / 52)}
-        </span>
-      </div>
-      <div className="mt-1 text-sm font-medium text-foreground">
+    <AsideCard title={status} meta={`Week ${weekIndex + 1} · age ${Math.floor(weekIndex / 52)}`}>
+      <div className="text-sm font-medium text-foreground">
         {format(range.start, "MMM d")} – {format(inclusiveEnd, "MMM d, yyyy")}
       </div>
 
       {/* Real tracked focus for this week */}
-      <div className="mt-3 border-t border-border pt-3">
+      <div className="mt-3">
         {focusLoading ? (
           <div className="grid gap-2">
             <Skeleton className="h-5 w-2/3" />
@@ -262,7 +269,7 @@ function WeekInspector({
                 {formatDurationCompact(week.seconds)}
               </span>
             </div>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               {week.sessions} {week.sessions === 1 ? "session" : "sessions"}
             </div>
             {week.categories.length > 0 ? (
@@ -270,16 +277,9 @@ function WeekInspector({
                 {week.categories.slice(0, 3).map((category) => (
                   <span
                     key={category.name}
-                    className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{
-                        backgroundColor:
-                          category.color ?? "hsl(var(--muted-foreground))"
-                      }}
-                    />
+                    <CategoryDot color={category.color} className="h-1.5 w-1.5" />
                     {category.name}
                   </span>
                 ))}
@@ -314,6 +314,35 @@ function WeekInspector({
           <ArrowRight className="h-3.5 w-3.5" />
         </Button>
       ) : null}
+    </AsideCard>
+  );
+}
+
+/**
+ * The one card shape the side column uses. Everything in here is "a heading, a
+ * counterweight, then content", which is what keeps two unrelated panels from
+ * reading as two unrelated designs.
+ */
+function AsideCard({
+  title,
+  meta,
+  children
+}: {
+  title: string;
+  meta?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`${surfaceCard} p-4`}>
+      <div className="mb-3 flex items-baseline justify-between gap-2 border-b border-border pb-2.5">
+        <h2 className="text-micro font-semibold uppercase text-muted-foreground">
+          {title}
+        </h2>
+        {meta ? (
+          <span className="text-xs tabular-nums text-subtle">{meta}</span>
+        ) : null}
+      </div>
+      {children}
     </section>
   );
 }
@@ -329,7 +358,7 @@ function Stat({
 }) {
   return (
     <div>
-      <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+      <div className="text-micro font-semibold uppercase text-muted-foreground">
         {label}
       </div>
       <div
@@ -340,37 +369,5 @@ function Stat({
         {value}
       </div>
     </div>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="flex flex-wrap items-center gap-3 px-1 text-[11px] text-muted-foreground">
-      <LegendSwatch className="bg-primary" label="Focused" />
-      <LegendSwatch style={{ backgroundColor: "hsl(var(--primary) / 0.28)" }} label="Lived" />
-      <LegendSwatch className="bg-foreground" label="This week" />
-      <LegendSwatch className="bg-muted" label="To come" />
-    </div>
-  );
-}
-
-function LegendSwatch({
-  className,
-  style,
-  label
-}: {
-  className?: string;
-  style?: React.CSSProperties;
-  label: string;
-}) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <span
-        className={`h-2.5 w-2.5 rounded-[2px] ${className ?? ""}`}
-        style={style}
-        aria-hidden="true"
-      />
-      {label}
-    </span>
   );
 }

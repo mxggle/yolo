@@ -43,6 +43,17 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
   )`,
+  // Lifecycle events are immutable task facts. They let the log render the
+  // actual start/pause/resume/done sequence instead of inferring it from the
+  // current shape of time_entries.
+  `CREATE TABLE IF NOT EXISTS task_timeline_events (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    event_type TEXT NOT NULL CHECK (event_type IN ('started', 'paused', 'resumed', 'completed', 'dropped')),
+    occurred_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+  )`,
   // Rest / break sessions. Intentionally has no task_id and no FK to tasks —
   // rest is the absence of work, kept apart from time_entries so it never
   // pollutes calibration, stats, or the daily focus total.
@@ -112,6 +123,8 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS assistant_sessions (
     id TEXT PRIMARY KEY,
     title TEXT,
+    summary TEXT,
+    summary_watermark TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -148,6 +161,8 @@ const SCHEMA_STATEMENTS = [
     ON template_occurrences(template_id, date)`,
   `CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id)`,
   `CREATE INDEX IF NOT EXISTS idx_time_entries_range ON time_entries(start_at, end_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_task_timeline_events_task ON task_timeline_events(task_id, occurred_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_task_timeline_events_range ON task_timeline_events(occurred_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rest_sessions_range ON rest_sessions(start_at, end_at)`,
   `UPDATE time_entries
     SET
@@ -172,13 +187,96 @@ export async function runMigrations(db: SqlDatabase): Promise<void> {
     await db.execute(statement);
   }
 
+  await backfillTaskTimelineEvents(db);
   await ensureTaskScheduleColumns(db);
   await ensureDebriefInputHashColumn(db);
   await ensureAssistantSessionColumn(db);
+  await ensureAssistantSessionSummaryColumns(db);
   await db.execute("CREATE INDEX IF NOT EXISTS idx_tasks_template_due ON tasks(template_id, due_date)");
   await ensureTemplateStartTimeNullable(db);
   await seedDefaultCategories(db);
   await seedDefaultSettings(db);
+}
+
+/**
+ * Preserve useful history for existing installs. Older versions stored work
+ * intervals and terminal task timestamps but not lifecycle events. A closed
+ * interval is therefore treated as a pause unless it ended immediately before
+ * the task was completed or dropped. The deterministic ids make this safe to
+ * run on every launch without duplicating the backfill.
+ */
+async function backfillTaskTimelineEvents(db: SqlDatabase): Promise<void> {
+  await db.execute(
+    `INSERT OR IGNORE INTO task_timeline_events (id, task_id, event_type, occurred_at, created_at)
+     SELECT
+       'legacy-start-' || entry.id,
+       entry.task_id,
+       CASE WHEN EXISTS (
+         SELECT 1
+         FROM time_entries AS earlier
+         WHERE earlier.task_id = entry.task_id
+           AND (
+             earlier.start_at < entry.start_at OR
+             (earlier.start_at = entry.start_at AND earlier.id < entry.id)
+           )
+       ) THEN 'resumed' ELSE 'started' END,
+       entry.start_at,
+       entry.start_at
+     FROM time_entries AS entry
+     WHERE COALESCE(entry.duration_seconds, 1) > 0`
+  );
+
+  await db.execute(
+    `INSERT OR IGNORE INTO task_timeline_events (id, task_id, event_type, occurred_at, created_at)
+     SELECT
+       'legacy-paused-' || entry.id,
+       entry.task_id,
+       'paused',
+       entry.end_at,
+       entry.end_at
+     FROM time_entries AS entry
+     INNER JOIN tasks ON tasks.id = entry.task_id
+     WHERE entry.end_at IS NOT NULL
+       AND COALESCE(entry.duration_seconds, 0) > 0
+       AND NOT (
+         tasks.completed_at IS NOT NULL AND
+         ABS((julianday(tasks.completed_at) - julianday(entry.end_at)) * 86400.0) <= 5
+       )
+       AND NOT (
+         tasks.dropped_at IS NOT NULL AND
+         ABS((julianday(tasks.dropped_at) - julianday(entry.end_at)) * 86400.0) <= 5
+       )`
+  );
+
+  await db.execute(
+    `INSERT OR IGNORE INTO task_timeline_events (id, task_id, event_type, occurred_at, created_at)
+     SELECT 'legacy-completed-' || id, id, 'completed', completed_at, completed_at
+     FROM tasks
+     WHERE completed_at IS NOT NULL`
+  );
+
+  await db.execute(
+    `INSERT OR IGNORE INTO task_timeline_events (id, task_id, event_type, occurred_at, created_at)
+     SELECT 'legacy-dropped-' || id, id, 'dropped', dropped_at, dropped_at
+     FROM tasks
+     WHERE dropped_at IS NOT NULL`
+  );
+}
+
+/**
+ * Add the rolling-context-summary columns to assistant_sessions (W6). Existing
+ * sessions start with no summary, which the prompt builder treats as "carry
+ * less forward" rather than as an error.
+ */
+async function ensureAssistantSessionSummaryColumns(db: SqlDatabase): Promise<void> {
+  const columns = await db.select<Array<{ name: string }>>("PRAGMA table_info(assistant_sessions)");
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("summary")) {
+    await db.execute("ALTER TABLE assistant_sessions ADD COLUMN summary TEXT");
+  }
+  if (!names.has("summary_watermark")) {
+    await db.execute("ALTER TABLE assistant_sessions ADD COLUMN summary_watermark TEXT");
+  }
 }
 
 /**

@@ -48,7 +48,13 @@ const taskState = {
 };
 vi.mock("./taskStore", () => ({ useTaskStore: { getState: () => taskState } }));
 
-const uiState = { addToast: vi.fn(), confirm: vi.fn().mockResolvedValue(true), requestRoute: vi.fn(), closeAssistant: vi.fn() };
+const uiState = {
+  addToast: vi.fn(),
+  confirm: vi.fn().mockResolvedValue(true),
+  requestRoute: vi.fn(),
+  closeAssistant: vi.fn(),
+  applyViewIntent: vi.fn()
+};
 vi.mock("./uiStore", () => ({ useUiStore: { getState: () => uiState } }));
 
 const { settingsRepo } = vi.hoisted(() => ({ settingsRepo: { set: vi.fn(async (_key: string, _value: unknown) => {}), getAll: vi.fn(async () => ({})) } }));

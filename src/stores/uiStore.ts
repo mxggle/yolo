@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ViewIntent } from "../services/ai/assistant/viewIntent";
 import { createId } from "../utils/id";
 
 export type ToastKind = "info" | "success" | "error";
@@ -32,16 +33,9 @@ export type ConfirmRequest = ConfirmOptions & {
   resolve: (confirmed: boolean) => void;
 };
 
-export type TodayPanes = {
-  tasks: boolean;
-  focus: boolean;
-  log: boolean;
-};
-
 // ── localStorage persistence helpers ────────────────────────────────────────
 
 const STORAGE_SIDEBAR = "fl:sidebarCollapsed";
-const STORAGE_PANES = "fl:todayPanes";
 const STORAGE_SUMMARY_EXPANDED = "fl:todaySummaryExpanded";
 const STORAGE_ASSISTANT_OPEN = "fl:assistantOpen";
 const STORAGE_ASSISTANT_WIDTH = "fl:assistantWidth";
@@ -65,6 +59,26 @@ function readSidebarCollapsed(): boolean {
   }
 }
 
+/**
+ * The Thread column is open by default (W1): the conversation is the main
+ * surface, so it has to be there on first paint after a cold start, not behind
+ * an "open" gesture. An explicit user choice still wins — only the *unset*
+ * default changed, so anyone who collapsed it keeps it collapsed.
+ */
+/**
+ * The Thread column starts collapsed.
+ *
+ * Not a demotion of the agent — the opposite of how it reads. Yolo's rhythm is
+ * *plan the day, run one focus, review the truth*, and the middle beat is most
+ * of the day: the task list and the running timer are what a person looks at
+ * dozens of times, the conversation a handful. A permanently docked 420px
+ * column paid the most-used surface's width to the least-frequent one.
+ *
+ * What stays permanent is the agent's **reach**, not its footprint: `AgentBar`
+ * keeps an always-ready input on the canvas for ~44px, so there is no launcher
+ * to hunt for and no "open the assistant" ceremony. An explicit choice still
+ * wins — only the unset default changed.
+ */
 function readAssistantOpen(): boolean {
   try {
     return localStorage.getItem(STORAGE_ASSISTANT_OPEN) === "true";
@@ -106,16 +120,6 @@ function readSummaryExpanded(): boolean {
   }
 }
 
-function readTodayPanes(): TodayPanes {
-  try {
-    const raw = localStorage.getItem(STORAGE_PANES);
-    if (!raw) return { tasks: false, focus: false, log: false };
-    return JSON.parse(raw) as TodayPanes;
-  } catch {
-    return { tasks: false, focus: false, log: false };
-  }
-}
-
 function writeSidebarCollapsed(value: boolean): void {
   try {
     localStorage.setItem(STORAGE_SIDEBAR, String(value));
@@ -132,17 +136,22 @@ function writeSummaryExpanded(value: boolean): void {
   }
 }
 
-function writeTodayPanes(value: TodayPanes): void {
-  try {
-    localStorage.setItem(STORAGE_PANES, JSON.stringify(value));
-  } catch {
-    // ignore
-  }
-}
-
 // How long the "change just landed" highlight stays lit before auto-clearing.
 const TASK_HIGHLIGHT_MS = 2200;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * How long an auto-steer stays suppressed after the user moves the canvas by
+ * hand. Never take the wheel from someone who is reading something — a minute
+ * is long enough to finish a thought, short enough that the next request still
+ * lands where it should.
+ */
+export const VIEW_INTENT_SUPPRESSION_MS = 60_000;
+
+/** How long the "agent switched" marker stays on screen. */
+export const VIEW_INTENT_MARKER_MS = 2000;
+
+let viewIntentTimer: ReturnType<typeof setTimeout> | undefined;
 
 // ── Store type ───────────────────────────────────────────────────────────────
 
@@ -161,19 +170,15 @@ type UiState = {
   confirm: (options: ConfirmOptions | string) => Promise<boolean>;
   resolveConfirm: (confirmed: boolean) => void;
 
-  // New: layout collapse state
+  // New: layout collapse state.
+  //
+  // `todayPanes` is gone with W5: Focus became the shell's NowBar, the Log
+  // moved into the thread, and a single remaining region has nothing to
+  // collapse against. The keys were dead the moment the second pane left, and
+  // dead layout state that still persists to localStorage is how a store rots.
   sidebarCollapsed: boolean;
-  todayPanes: TodayPanes;
   todaySummaryExpanded: boolean;
   toggleSidebar: () => void;
-  toggleTodayPane: (pane: keyof TodayPanes) => void;
-  /** `persist: false` applies the change without saving it — used for
-   *  responsive auto-collapse, which must not rewrite the user's layout. */
-  setTodayPaneCollapsed: (
-    pane: keyof TodayPanes,
-    collapsed: boolean,
-    options?: { persist?: boolean }
-  ) => void;
   toggleTodaySummary: () => void;
 
   // Focus zen mode — fills the whole app with just the focus stage. Ephemeral
@@ -202,14 +207,40 @@ type UiState = {
   // Transient "a change just landed here" highlight. The assistant sets it when
   // a proposed task change is applied, so the affected card flashes + scrolls
   // into view in the (now visible) task list. Auto-clears after a beat.
+  // `highlightedTaskIds` is the same thing for a whole turn's worth of changes
+  // (see ViewIntent.highlight); both feed `useTaskHighlight`.
   highlightedTaskId: string | null;
+  highlightedTaskIds: string[];
   highlightTask: (taskId: string) => void;
+  highlightTasks: (taskIds: string[]) => void;
   clearHighlightedTask: () => void;
+
+  // ── Canvas steering (W2) ────────────────────────────────────────────────
+  // Which pane the single-column shell is showing. Ephemeral: a narrow window
+  // should start on the conversation, the same as a wide one.
+  shellPane: "thread" | "canvas";
+  setShellPane: (pane: "thread" | "canvas") => void;
+
+  /** The steer the agent just performed, held only long enough to render the
+   *  "agent switched" marker and announce its reason. `null` = nothing to say. */
+  viewIntent: ViewIntent | null;
+  /** When the user last moved the canvas themselves, for the suppression window. */
+  lastManualCanvasChangeAt: number | null;
+  /** Record a hand-driven canvas change (sidebar nav, pane switch). */
+  noteManualCanvasChange: () => void;
+  /** Apply a derived view intent. A `null` intent, or one arriving inside the
+   *  suppression window, is dropped silently — staying put is the safe default. */
+  applyViewIntent: (intent: ViewIntent | null) => void;
+  clearViewIntent: () => void;
 
   // Cross-component navigation request. Components without access to App's
   // route state (the Today debrief button, the scheduled-debrief toast) set
   // this; App applies it and clears it. `null` means no pending navigation.
   requestedRoute: string | null;
+  /** Ask the shell to show a route. This is the *hand-driven* channel — every
+   *  caller is a control the user clicked — so it opens the same suppression
+   *  window a sidebar click does. The agent never comes through here; it goes
+   *  through `applyViewIntent`. */
   requestRoute: (route: string) => void;
   clearRequestedRoute: () => void;
 };
@@ -289,7 +320,6 @@ export const useUiStore = create<UiState>((set) => ({
 
   // ── New: layout collapse state (hydrated from localStorage) ───────────────
   sidebarCollapsed: readSidebarCollapsed(),
-  todayPanes: readTodayPanes(),
   todaySummaryExpanded: readSummaryExpanded(),
 
   toggleSidebar: () =>
@@ -297,25 +327,6 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !state.sidebarCollapsed;
       writeSidebarCollapsed(next);
       return { sidebarCollapsed: next };
-    }),
-
-  toggleTodayPane: (pane) =>
-    set((state) => {
-      const next: TodayPanes = {
-        ...state.todayPanes,
-        [pane]: !state.todayPanes[pane]
-      };
-      writeTodayPanes(next);
-      return { todayPanes: next };
-    }),
-
-  setTodayPaneCollapsed: (pane, collapsed, options) =>
-    set((state) => {
-      const next: TodayPanes = { ...state.todayPanes, [pane]: collapsed };
-      if (options?.persist !== false) {
-        writeTodayPanes(next);
-      }
-      return { todayPanes: next };
     }),
 
   toggleTodaySummary: () =>
@@ -357,9 +368,22 @@ export const useUiStore = create<UiState>((set) => ({
     }),
 
   highlightedTaskId: null,
+  highlightedTaskIds: [],
   highlightTask: (taskId) => {
     if (highlightTimer) clearTimeout(highlightTimer);
-    set({ highlightedTaskId: taskId });
+    set({ highlightedTaskId: taskId, highlightedTaskIds: [] });
+    highlightTimer = setTimeout(() => {
+      useUiStore.getState().clearHighlightedTask();
+    }, TASK_HIGHLIGHT_MS);
+  },
+  highlightTasks: (taskIds) => {
+    if (highlightTimer) clearTimeout(highlightTimer);
+    if (taskIds.length === 0) {
+      highlightTimer = undefined;
+      set({ highlightedTaskId: null, highlightedTaskIds: [] });
+      return;
+    }
+    set({ highlightedTaskId: null, highlightedTaskIds: taskIds });
     highlightTimer = setTimeout(() => {
       useUiStore.getState().clearHighlightedTask();
     }, TASK_HIGHLIGHT_MS);
@@ -367,10 +391,52 @@ export const useUiStore = create<UiState>((set) => ({
   clearHighlightedTask: () => {
     if (highlightTimer) clearTimeout(highlightTimer);
     highlightTimer = undefined;
-    set({ highlightedTaskId: null });
+    set({ highlightedTaskId: null, highlightedTaskIds: [] });
+  },
+
+  // Narrow windows show one pane at a time, and the one to land on is the
+  // canvas — same reasoning as the collapsed Thread on a wide window
+  // (invariant 14). Opening onto the conversation would reinstate exactly the
+  // inversion that fix removed, just at a different width.
+  shellPane: "canvas",
+  setShellPane: (pane) => set({ shellPane: pane }),
+
+  viewIntent: null,
+  lastManualCanvasChangeAt: null,
+  noteManualCanvasChange: () => set({ lastManualCanvasChangeAt: Date.now() }),
+
+  applyViewIntent: (intent) => {
+    if (!intent) return;
+    const since = useUiStore.getState().lastManualCanvasChangeAt;
+    if (since !== null && Date.now() - since < VIEW_INTENT_SUPPRESSION_MS) return;
+
+    if (viewIntentTimer) clearTimeout(viewIntentTimer);
+    // One write: move the canvas, bring it forward in single-column mode, and
+    // arm the marker. `requestedRoute` is the shell's existing navigation
+    // channel — App applies it and clears it, exactly as for a manual request.
+    set({ viewIntent: intent, requestedRoute: intent.route, shellPane: "canvas" });
+    useUiStore.getState().highlightTasks(intent.highlight);
+    viewIntentTimer = setTimeout(() => {
+      useUiStore.getState().clearViewIntent();
+    }, VIEW_INTENT_MARKER_MS);
+  },
+
+  clearViewIntent: () => {
+    if (viewIntentTimer) clearTimeout(viewIntentTimer);
+    viewIntentTimer = undefined;
+    set({ viewIntent: null });
   },
 
   requestedRoute: null,
-  requestRoute: (route) => set({ requestedRoute: route }),
+  requestRoute: (route) =>
+    // Same three effects as AppShell's sidebar nav: move the canvas, bring it
+    // forward in single-column mode, and note that a person did it — otherwise
+    // an agent steer arriving a beat later yanks the canvas off the page the
+    // user just asked for.
+    set({
+      requestedRoute: route,
+      shellPane: "canvas",
+      lastManualCanvasChangeAt: Date.now()
+    }),
   clearRequestedRoute: () => set({ requestedRoute: null })
 }));

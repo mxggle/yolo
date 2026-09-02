@@ -7,6 +7,10 @@ import { BacklogTaskItem } from "./BacklogTaskItem";
 /**
  * Kanban-style columns, one per group. The page falls back to priority
  * grouping when "Group: None" is selected so the board always has columns.
+ *
+ * Columns sit on the canvas tone and cards on `surface`, so a card always
+ * reads as lifted off its column — in dark mode a mid-grey well would sit at
+ * almost exactly the card's own lightness and swallow them.
  */
 export function BacklogBoard({ groups }: { groups: BacklogGroup[] }) {
   return (
@@ -14,16 +18,16 @@ export function BacklogBoard({ groups }: { groups: BacklogGroup[] }) {
       {groups.map((group) => (
         <section
           key={group.key}
-          className="w-[300px] shrink-0 rounded-xl border border-border bg-muted/40 p-2.5"
+          className="w-[300px] shrink-0 rounded-xl border border-border bg-background p-2.5"
         >
           <div className="mb-2.5 flex items-center gap-2 px-1.5 pt-1">
             {group.color !== undefined ? (
               <CategoryDot color={group.color} />
             ) : null}
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <h2 className="text-micro font-semibold uppercase text-muted-foreground">
               {group.label}
             </h2>
-            <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
+            <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-muted px-1.5 text-micro font-semibold tabular-nums text-muted-foreground">
               {group.tasks.length}
             </span>
           </div>

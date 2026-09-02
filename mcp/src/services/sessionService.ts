@@ -1,40 +1,28 @@
 import type { SqliteDatabase } from "../db/database.js";
 import type { TimeEntryRow } from "../db/types.js";
 import type { TaskRepository } from "../repositories/taskRepository.js";
-import {
-  hasReflection,
-  type Reflection,
-  type TimeEntryRepository
-} from "../repositories/timeEntryRepository.js";
+import type { Reflection, TimeEntryRepository } from "../repositories/timeEntryRepository.js";
 import { createId } from "../util/id.js";
 
 /**
  * Focus-session business rules, mirroring the desktop app's `taskStore`:
- * one active session at a time, auto-pause on switch, a continuation window
- * that merges a quick pause/resume into one block, and discarding closed
- * blocks too short to carry signal. Each operation runs in a transaction so
- * an agent call can never leave the database half-switched.
+ * one active session at a time, auto-pause on switch, immutable lifecycle
+ * events, and one truthful time-entry row per start/resume. Each operation runs
+ * in a transaction so an agent call can never leave the database half-switched.
  */
-
-// Resuming the same task within this gap continues the previous block instead
-// of opening a new row. Keeps rapid pause/resume from fragmenting the log.
-const CONTINUATION_WINDOW_SECONDS = 180;
-// Closed blocks shorter than this carry no useful signal; pausing discards them
-// so frequent start/pause calls don't litter the Today Log with empty entries.
-const MIN_MEANINGFUL_SECONDS = 30;
 
 export interface StartResult {
   entry: TimeEntryRow;
   /** Set when another task was running and got auto-paused. */
   pausedTaskId: string | null;
-  /** True when the previous block was reopened instead of creating a new one. */
+  /** Kept for protocol compatibility; Yolo now records every resume separately. */
   resumedPreviousBlock: boolean;
 }
 
 export interface PauseResult {
   /** Null when nothing was running. */
   pausedTaskId: string | null;
-  /** True when the closed block was too short to keep and was deleted. */
+  /** Kept for protocol compatibility; truthful short blocks are never deleted. */
   entryDiscarded: boolean;
 }
 
@@ -57,6 +45,17 @@ interface Deps {
 }
 
 export function createSessionService({ db, tasks, timeEntries }: Deps): SessionService {
+  function recordEvent(
+    taskId: string,
+    eventType: "started" | "paused" | "resumed" | "completed" | "dropped",
+    occurredAt: string
+  ): void {
+    db.prepare(
+      `INSERT INTO task_timeline_events (id, task_id, event_type, occurred_at, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(createId("timeline"), taskId, eventType, occurredAt, occurredAt);
+  }
+
   function newEntry(taskId: string, nowIso: string): TimeEntryRow {
     const entry: TimeEntryRow = {
       id: createId("entry"),
@@ -75,31 +74,6 @@ export function createSessionService({ db, tasks, timeEntries }: Deps): SessionS
     return entry;
   }
 
-  /** Reopen the just-paused block when the same task restarts within the window. */
-  function resumeOrCreateEntry(taskId: string, nowIso: string): { entry: TimeEntryRow; resumed: boolean } {
-    const latest = timeEntries.getLatest();
-    if (
-      latest &&
-      latest.task_id === taskId &&
-      latest.end_at &&
-      !hasReflection(latest) &&
-      secondsBetween(latest.end_at, nowIso) <= CONTINUATION_WINDOW_SECONDS
-    ) {
-      return { entry: timeEntries.reopen(latest.id, nowIso), resumed: true };
-    }
-    return { entry: newEntry(taskId, nowIso), resumed: false };
-  }
-
-  /** Close an open entry; delete it when it captured nothing worth keeping. */
-  function closeAndMaybeDiscard(entryId: string, nowIso: string): boolean {
-    const closed = timeEntries.close(entryId, nowIso);
-    if ((closed.duration_seconds ?? 0) >= MIN_MEANINGFUL_SECONDS || hasReflection(closed)) {
-      return false;
-    }
-    timeEntries.delete(closed.id);
-    return true;
-  }
-
   return {
     start(taskId) {
       return db.transaction(() => {
@@ -109,21 +83,24 @@ export function createSessionService({ db, tasks, timeEntries }: Deps): SessionS
 
         if (active && active.task_id !== taskId) {
           // Auto-pause whatever is currently running, then start the new task.
-          closeAndMaybeDiscard(active.id, nowIso);
+          timeEntries.close(active.id, nowIso);
+          recordEvent(active.task_id, "paused", nowIso);
           tasks.update(active.task_id, { status: "paused" });
           pausedTaskId = active.task_id;
         }
 
         let entry: TimeEntryRow;
-        let resumedPreviousBlock = false;
         if (active && active.task_id === taskId) {
           entry = active;
         } else {
-          ({ entry, resumed: resumedPreviousBlock } = resumeOrCreateEntry(taskId, nowIso));
+          const target = tasks.getById(taskId);
+          if (!target) throw new Error(`Task not found: ${taskId}`);
+          entry = newEntry(taskId, nowIso);
+          recordEvent(taskId, target.status === "paused" ? "resumed" : "started", nowIso);
         }
 
         tasks.update(taskId, { status: "doing" });
-        return { entry, pausedTaskId, resumedPreviousBlock };
+        return { entry, pausedTaskId, resumedPreviousBlock: false };
       })();
     },
 
@@ -134,9 +111,10 @@ export function createSessionService({ db, tasks, timeEntries }: Deps): SessionS
         if (!active) {
           return { pausedTaskId: null, entryDiscarded: false };
         }
-        const entryDiscarded = closeAndMaybeDiscard(active.id, nowIso);
+        timeEntries.close(active.id, nowIso);
+        recordEvent(active.task_id, "paused", nowIso);
         tasks.update(active.task_id, { status: "paused" });
-        return { pausedTaskId: active.task_id, entryDiscarded };
+        return { pausedTaskId: active.task_id, entryDiscarded: false };
       })();
     },
 
@@ -148,6 +126,7 @@ export function createSessionService({ db, tasks, timeEntries }: Deps): SessionS
           // Completing while the session runs implies the work got done.
           completion_rate: reflection.completion_rate ?? 100
         });
+        recordEvent(taskId, "completed", nowIso);
         tasks.update(taskId, { status: "done", completed_at: nowIso, dropped_at: null });
         return { entry };
       })();
@@ -157,6 +136,7 @@ export function createSessionService({ db, tasks, timeEntries }: Deps): SessionS
       return db.transaction(() => {
         const nowIso = new Date().toISOString();
         const entry = finishSession(timeEntries, taskId, nowIso, reflection);
+        recordEvent(taskId, "dropped", nowIso);
         tasks.update(taskId, { status: "dropped", completed_at: null, dropped_at: nowIso });
         return { entry };
       })();
@@ -188,8 +168,4 @@ function finishSession(
     }
   }
   return null;
-}
-
-function secondsBetween(fromIso: string, toIso: string): number {
-  return Math.max(0, Math.floor((new Date(toIso).getTime() - new Date(fromIso).getTime()) / 1000));
 }

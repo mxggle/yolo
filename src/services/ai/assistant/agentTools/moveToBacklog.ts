@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { snapshot } from "./helpers";
 import { requireTask } from "./taskRef";
 import type { AgentTool, AgentToolDeps, ToolResult } from "./types";
 
@@ -9,6 +8,7 @@ export const moveToBacklogTool: AgentTool = {
   name: "move_to_backlog",
   category: "write",
   destructive: false,
+  confirmInAuto: true,
   description: "Move an existing task off the calendar into the backlog.",
   paramsHint: "task_id (required)",
   parameters: schema,
@@ -18,13 +18,11 @@ export const moveToBacklogTool: AgentTool = {
       const found = requireTask(deps, args.task_id);
       if ("error" in found) return { ok: false, error: found.error };
       const task = found.task;
-      const before = snapshot(task);
       const result = await deps.store.moveTaskToBacklog(task.id);
       if (!result.ok) return { ok: false, error: result.message ?? "move failed" };
       return {
         ok: true,
-        summary: `Moved "${task.title}" to backlog`,
-        undo: { kind: "restore_task", taskId: task.id, before }
+        summary: `Moved "${task.title}" to backlog`
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "invalid move" };

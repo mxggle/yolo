@@ -1,8 +1,10 @@
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { useId } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "../../utils/cn";
+import { settle } from "../../utils/motion";
+import { CONTROL_HEIGHT } from "./controlSize";
 
 type Segment<T extends string> = {
   value: T;
@@ -16,6 +18,9 @@ type SegmentedControlProps<T extends string> = {
   onChange: (value: T) => void;
   className?: string;
   size?: "sm" | "md";
+  /** Accessible name for the group. Without one the control is just a row of
+   *  unrelated toggles to a screen reader. */
+  label?: string;
 };
 
 export function SegmentedControl<T extends string>({
@@ -23,20 +28,27 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   className,
-  size = "md"
+  size = "md",
+  label
 }: SegmentedControlProps<T>) {
   const layoutId = useId();
+  const reduce = useReducedMotion();
 
   return (
     <ToggleGroup.Root
       type="single"
+      aria-label={label}
       value={value}
       onValueChange={(next) => {
         // Radix emits "" when re-clicking the active item; ignore deselection.
         if (next) onChange(next as T);
       }}
       className={cn(
-        "inline-flex items-center gap-1 rounded-lg border border-border bg-muted/70 p-1",
+        // Height is driven by the shared control scale so this lines up with
+        // the buttons and selects it shares a toolbar with; the track's own
+        // padding and hairline are subtracted from the pill inside.
+        "inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/70 p-[3px]",
+        CONTROL_HEIGHT[size],
         className
       )}
     >
@@ -48,9 +60,8 @@ export function SegmentedControl<T extends string>({
             key={segment.value}
             value={segment.value}
             className={cn(
-              "relative inline-flex items-center justify-center gap-1.5 rounded-md font-medium outline-none",
-              "transition-colors duration-fast focus-visible:shadow-ring",
-              size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-xs",
+              "relative inline-flex h-full items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none",
+              "transition-colors duration-fast",
               active
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground"
@@ -59,11 +70,11 @@ export function SegmentedControl<T extends string>({
             {active ? (
               <motion.span
                 layoutId={layoutId}
-                transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                transition={reduce ? { duration: 0 } : { ...settle, duration: 0.24 }}
                 className="absolute inset-0 rounded-md bg-surface shadow-sm ring-1 ring-inset ring-border"
               />
             ) : null}
-            {Icon ? <Icon className="relative z-10 h-3.5 w-3.5" /> : null}
+            {Icon ? <Icon className="relative z-10 h-3.5 w-3.5" aria-hidden="true" /> : null}
             <span className="relative z-10">{segment.label}</span>
           </ToggleGroup.Item>
         );

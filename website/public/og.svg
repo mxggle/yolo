@@ -1,31 +1,80 @@
 <svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="canvas" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0B1020"/>
-      <stop offset="1" stop-color="#111A33"/>
+      <stop stop-color="#05070F"/>
+      <stop offset="1" stop-color="#0A1020"/>
     </linearGradient>
-    <linearGradient id="bg" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#3B82F6"/>
+    <linearGradient id="mark" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B8CFF"/>
       <stop offset="1" stop-color="#1D4ED8"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.4" r="0.6">
-      <stop stop-color="#2563EB" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#2563EB" stop-opacity="0"/>
+    <radialGradient id="glow" cx="0.28" cy="0.2" r="0.75">
+      <stop stop-color="#3B6EF6" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#3B6EF6" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="shine" x1="110" y1="0" x2="720" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8FAFC"/>
+      <stop offset="0.55" stop-color="#7DA5FF"/>
+      <stop offset="1" stop-color="#3BE0CB"/>
+    </linearGradient>
+    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
+      <path d="M64 0H0V64" fill="none" stroke="#8FA8D8" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
   </defs>
+
   <rect width="1200" height="630" fill="url(#canvas)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
   <rect width="1200" height="630" fill="url(#glow)"/>
-  <g transform="translate(110, 200)">
-    <g transform="scale(1.6)">
-      <rect x="2" y="2" width="96" height="96" rx="26" fill="url(#bg)"/>
-      <circle cx="50" cy="50" r="34" stroke="white" stroke-opacity="0.18" stroke-width="2"/>
-      <g stroke="white" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none">
-        <path d="M30 34 L51 57"/><path d="M73 30 L51 57"/><path d="M51 57 L51 80"/>
-      </g>
-      <circle cx="51" cy="31" r="8" fill="#22D3EE"/>
+
+  <!-- brand -->
+  <g transform="translate(96, 84) scale(0.44)">
+    <rect x="2" y="2" width="96" height="96" rx="26" fill="url(#mark)"/>
+    <circle cx="50" cy="50" r="34" stroke="white" stroke-opacity="0.18" stroke-width="2"/>
+    <g stroke="white" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M30 34 L51 57"/><path d="M73 30 L51 57"/><path d="M51 57 L51 80"/>
     </g>
+    <circle cx="51" cy="31" r="8" fill="#22D3EE"/>
   </g>
-  <text x="110" y="430" font-family="Inter, sans-serif" font-size="84" font-weight="800" fill="#F8FAFC">Make your time count.</text>
-  <text x="112" y="492" font-family="Inter, sans-serif" font-size="34" font-weight="500" fill="#94A3B8">Plan the day. Run one focus. Review the truth.</text>
-  <text x="112" y="556" font-family="Inter, sans-serif" font-size="26" font-weight="600" fill="#60A5FA">Yolo · AI-native desktop time tracking</text>
+  <text x="150" y="115" font-family="Inter, sans-serif" font-size="26" font-weight="600" fill="#E8EEF9">Yolo</text>
+  <text x="232" y="115" font-family="ui-monospace, Menlo, monospace" font-size="17" fill="#5C6B85">v0.7.2</text>
+
+  <!-- headline -->
+  <text x="96" y="286" font-family="Inter, sans-serif" font-size="76" font-weight="600" letter-spacing="-2.6" fill="#F4F8FF">Changes your day.</text>
+  <text x="96" y="368" font-family="Inter, sans-serif" font-size="76" font-weight="600" letter-spacing="-2.6" fill="url(#shine)">Keeps the record.</text>
+
+  <text x="98" y="428" font-family="Inter, sans-serif" font-size="25" font-weight="400" fill="#94A3B8">An AI-native desktop agent that calls tools against</text>
+  <text x="98" y="464" font-family="Inter, sans-serif" font-size="25" font-weight="400" fill="#94A3B8">your real schedule — and hands you the undo.</text>
+
+  <text x="98" y="540" font-family="ui-monospace, Menlo, monospace" font-size="17" fill="#64748B" xml:space="preserve">19 tools   ·   3 autonomy levels   ·   30 days of calibration   ·   MCP</text>
+
+  <!-- trace card -->
+  <g transform="translate(788, 150)">
+    <rect x="0" y="0" width="330" height="330" rx="18" fill="#0C1322" stroke="#1E2941"/>
+    <rect x="0" y="0" width="330" height="44" rx="18" fill="#111A2C"/>
+    <rect x="0" y="26" width="330" height="18" fill="#111A2C"/>
+    <line x1="0" y1="44" x2="330" y2="44" stroke="#1E2941"/>
+    <circle cx="22" cy="22" r="4.5" fill="#2A3852"/>
+    <circle cx="38" cy="22" r="4.5" fill="#2A3852"/>
+    <circle cx="54" cy="22" r="4.5" fill="#2A3852"/>
+    <text x="76" y="27" font-family="ui-monospace, Menlo, monospace" font-size="13" fill="#5C6B85">yolo — assistant</text>
+
+    <g font-family="ui-monospace, Menlo, monospace" font-size="14">
+      <circle cx="30" cy="83" r="3.5" fill="none" stroke="#5B8CFF" stroke-width="1.6"/>
+      <text x="48" y="88" fill="#C9D6EA">list_tasks</text>
+      <text x="48" y="110" fill="#5C6B85" font-size="12.5">↳ 3 open · 3h15m</text>
+
+      <circle cx="30" cy="145" r="3.5" fill="none" stroke="#5B8CFF" stroke-width="1.6"/>
+      <text x="48" y="150" fill="#C9D6EA">get_calibration</text>
+      <text x="48" y="172" fill="#5C6B85" font-size="12.5">↳ 1.6× your estimate</text>
+
+      <circle cx="30" cy="207" r="4.5" fill="#3BE0CB"/>
+      <text x="48" y="212" fill="#C9D6EA">create_task</text>
+      <text x="48" y="234" fill="#3BE0CB" font-size="12.5">↳ applied · revert available</text>
+
+      <circle cx="30" cy="269" r="4.5" fill="#F87186"/>
+      <text x="48" y="274" fill="#C9D6EA">drop_task</text>
+      <text x="48" y="296" fill="#F87186" font-size="12.5">↳ waiting for you</text>
+    </g>
+    <line x1="30" y1="90" x2="30" y2="264" stroke="#1E2941" stroke-width="1"/>
+  </g>
 </svg>

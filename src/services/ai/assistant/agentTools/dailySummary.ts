@@ -18,11 +18,18 @@ export const dailySummaryTool: AgentTool = {
       if (scope !== "today" && !/^\d{4}-\d{2}-\d{2}$/.test(scope)) {
         return { ok: false, error: 'scope must be "today" or YYYY-MM-DD' };
       }
+      if (scope !== "today" && scope !== deps.ctx.today) {
+        return {
+          ok: false,
+          error: `daily_summary only has deterministic data for the selected date (${deps.ctx.today}); select ${scope} first`
+        };
+      }
       const existing = deps.ctx.briefing;
       const targetMinutes = existing?.targetMinutes ?? 0;
       const briefing = existing ?? computeDayBriefing(deps.ctx.tasks, deps.ctx.backlog.length, targetMinutes);
+      const label = scope === "today" ? "today" : deps.ctx.today;
       const summary = [
-        `daily_summary(${scope}): ${briefing.status}`,
+        `daily_summary(${label}): ${briefing.status}`,
         `open ${briefing.openCount}, done ${briefing.doneCount}, backlog ${briefing.backlogCount}`,
         `scheduled ${briefing.scheduledMinutes}m, target ${briefing.targetMinutes}m, overcommit ${briefing.overcommitMinutes}m`
       ].join("; ");

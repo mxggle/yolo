@@ -5,8 +5,9 @@ import { MEMORY_KINDS } from "../../services/ai/assistant/memory/types";
 import { Button } from "../ui/Button";
 import { Dialog, DialogDescription, DialogTitle } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
-import { Select, Textarea } from "../ui/Field";
+import { Textarea } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
+import { SelectMenu } from "../ui/SelectMenu";
 
 export const KIND_LABELS: Record<MemoryKind, string> = {
   preference: "Preference",
@@ -106,10 +107,12 @@ export function MemoryDialog({
               ) : (
                 <li key={entry.id} className="group flex items-start gap-3 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <span className="text-micro font-semibold uppercase text-muted-foreground">
                       {KIND_LABELS[entry.kind]}
                     </span>
-                    <p className="text-sm leading-relaxed text-foreground">{entry.text}</p>
+                    <p className="break-words text-sm leading-relaxed text-foreground">
+                      {entry.text}
+                    </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-0.5">
                     <IconButton
@@ -159,7 +162,9 @@ export function MemoryDialog({
             <ul className="mt-2 divide-y divide-border">
               {archived.map((entry) => (
                 <li key={entry.id} className="flex items-center gap-3 py-2 opacity-60">
-                  <p className="min-w-0 flex-1 text-sm text-foreground line-through">{entry.text}</p>
+                  <p className="min-w-0 flex-1 break-words text-sm text-foreground line-through">
+                    {entry.text}
+                  </p>
                   <IconButton
                     icon={RotateCcw}
                     label="Restore"
@@ -207,18 +212,17 @@ function MemoryForm({ saveLabel, initial, onSave, onCancel }: MemoryFormProps) {
 
   return (
     <div className="grid gap-2 rounded-lg border border-border bg-surface-2/40 p-3">
-      <Select
-        aria-label="Memory type"
+      <SelectMenu
+        size="sm"
+        label="Memory type"
         value={kind}
-        onChange={(event) => setKind(event.target.value as MemoryKind)}
-        className="h-8 w-40 text-xs"
-      >
-        {MEMORY_KINDS.map((value) => (
-          <option key={value} value={value}>
-            {KIND_LABELS[value]}
-          </option>
-        ))}
-      </Select>
+        onChange={setKind}
+        options={MEMORY_KINDS.map((value) => ({
+          value,
+          label: KIND_LABELS[value]
+        }))}
+        className="w-40"
+      />
       <Textarea
         autoFocus
         rows={2}

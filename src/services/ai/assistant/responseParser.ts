@@ -13,6 +13,9 @@ export type ParsedToolCall = {
   /** Provider-native call id (OpenAI/Anthropic). Absent for Gemini and for
    *  calls parsed from the JSON text fallback. */
   id?: string;
+  /** Gemini thinking signature that must stay attached to its original
+   *  functionCall part when the model turn is replayed. */
+  thoughtSignature?: string;
   /** True when the provider streamed argument JSON that did not parse (usually
    *  a truncated response). The call must not execute — for all-optional-args
    *  tools `{}` would be "valid" and run with defaults the model never chose. */
@@ -42,7 +45,13 @@ export function parseToolCalls(raw: string): ParsedToolCall[] | null {
         entry !== null &&
         typeof (entry as Record<string, unknown>).name === "string"
     )
-    .map((entry) => ({ name: String(entry.name), args: entry.args ?? {} }));
+    .map((entry) => ({
+      name: String(entry.name),
+      args: entry.args ?? {},
+      ...(typeof entry.thoughtSignature === "string"
+        ? { thoughtSignature: entry.thoughtSignature }
+        : {})
+    }));
 
   return cleaned.length > 0 ? cleaned : null;
 }

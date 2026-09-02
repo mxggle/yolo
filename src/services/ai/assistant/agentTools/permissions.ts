@@ -9,7 +9,13 @@ export function isDestructive(tool: AgentTool, args: unknown): boolean {
 /** Whether a tool call must be deferred to a user confirm card instead of executing in-loop. */
 export function needsConfirm(tool: AgentTool, level: PermissionLevel, args?: unknown): boolean {
   if (tool.category === "read") return false;
-  if (level === "auto") return isDestructive(tool, args);
+  if (level === "auto") {
+    return (
+      isDestructive(tool, args) ||
+      tool.confirmInAuto === true ||
+      tool.confirmInAutoFor?.(args) === true
+    );
+  }
   return true;
 }
 

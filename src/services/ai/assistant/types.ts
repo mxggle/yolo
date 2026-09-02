@@ -3,6 +3,7 @@ import type { ChatRole } from "../providers";
 import type { RetrospectiveInsights } from "../../retrospect/types";
 import type { DayBriefing } from "./dayBriefing";
 import type { PermissionLevel, ToolCallRecord } from "./agentTools/types";
+import type { RunOrigin } from "./agentTools/origin";
 import type { MemoryEntry } from "./memory/types";
 import type { AssistantSkill } from "./skills/types";
 
@@ -49,4 +50,10 @@ export type ChatMessage = {
   createdAt: string; // ISO
   toolCalls?: ToolCallRecord[];
   stopped?: boolean; // true when a stream was aborted by the user (transient; not persisted)
+  /** Set on a message the agent produced without being asked (W7). Transient,
+   *  like `stopped`: it labels the live thread, and after a reload the message
+   *  reads as an ordinary assistant turn. */
+  origin?: RunOrigin;
+  /** The firing trigger's short label, e.g. "Morning brief". Transient. */
+  triggerLabel?: string;
 };

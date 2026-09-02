@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { RunOrigin } from "./origin";
 import type { CreateTaskInput, Task, UpdateTaskInput } from "../../../../types";
 import type { RetrospectiveInsights } from "../../../retrospect/types";
 import type { RecallEntry } from "../recallHistory";
@@ -35,6 +36,8 @@ export type ToolResult =
 export interface AgentTaskStore {
   getAllTasks(): Task[];
   getCategories(): { id: string; name: string }[];
+  /** Total recorded focus time, including a currently open entry. */
+  getTaskDurationSeconds?: (id: string) => Promise<number>;
   createTask(input: CreateTaskInput): Promise<{ ok: boolean; id?: string; message?: string }>;
   updateTask(id: string, input: UpdateTaskInput): Promise<{ ok: boolean; message?: string }>;
   deleteTask(id: string): Promise<{ ok: boolean; message?: string }>;
@@ -68,6 +71,14 @@ export type AgentToolDeps = {
   /** Notifies the UI that a past tool-call card was reverted by the assistant. */
   onReverted?: (messageId: string, toolCallId: string) => void;
   now: () => string;
+  /** Who started the run these tools are executing inside. Absent means `user`.
+   *  Carried on deps (not just per call) so every path that spreads deps — the
+   *  loop, the PTC bridge, card Apply — keeps invariant 11's ceiling attached
+   *  to the run instead of re-deriving it. */
+  origin?: RunOrigin;
+  /** Cancellation for the entire assistant turn. Tools must check this before
+   * every side effect and pass it to cancellable I/O where available. */
+  signal?: AbortSignal;
 };
 
 export type AgentTool = {
@@ -79,6 +90,10 @@ export type AgentTool = {
   /** Per-call override: returns true when *these* args make the call destructive.
    *  Falls back to `destructive` when absent. */
   destructiveFor?: (args: unknown) => boolean;
+  /** Requires a confirmation card in Auto even when not destructive. Use this
+   * for multi-entity operations that cannot yet provide a complete UndoOp. */
+  confirmInAuto?: boolean;
+  confirmInAutoFor?: (args: unknown) => boolean;
   description: string;
   paramsHint: string;
   parameters: z.ZodType<unknown>;

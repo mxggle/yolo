@@ -9,6 +9,7 @@ export type {
 export type { DailyDebrief } from "./debrief";
 export type {
   AiProvider,
+  AiProviderProfile,
   AmbientSoundPref,
   AppSettings,
   AppTheme,
@@ -20,3 +21,8 @@ export type { RestSession, RestTrigger } from "./rest";
 export type { CategoryStats, DailyStats, TodayStats } from "./stats";
 export type { CreateTaskInput, Task, TaskPriority, TaskStatus, UpdateTaskInput } from "./task";
 export type { StopSessionInput, TimeEntry, TimeEntryWithTask, UpdateEntryDetailsInput } from "./timeEntry";
+export type {
+  TaskTimelineEvent,
+  TaskTimelineEventType,
+  TaskTimelineEventWithTask
+} from "./taskTimelineEvent";

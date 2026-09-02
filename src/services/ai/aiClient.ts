@@ -1,4 +1,5 @@
 import { fetch } from "@tauri-apps/plugin-http";
+import { getProvider } from "./providerCatalog";
 import {
   buildAiRequest,
   extractErrorMessage,
@@ -9,7 +10,16 @@ import {
   type GenerateInput
 } from "./providers";
 
+/**
+ * True when the configured provider is usable. Local runtimes (Ollama, LM
+ * Studio) authenticate nothing, so for them a reachable base URL — not a key —
+ * is what "configured" means.
+ */
 export function hasAiKey(settings: AiSettings): boolean {
+  const provider = getProvider(settings.aiProvider);
+  if (!provider.requiresKey) {
+    return (settings.aiBaseUrl.trim() || provider.baseUrl).length > 0;
+  }
   return settings.aiApiKey.trim().length > 0;
 }
 

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { snapshot } from "./helpers";
 import { requireTask } from "./taskRef";
 import type { AgentTool, AgentToolDeps, ToolResult } from "./types";
 
@@ -12,6 +11,7 @@ export const completeTaskTool: AgentTool = {
   name: "complete_task",
   category: "write",
   destructive: false,
+  confirmInAuto: true,
   description: "Mark an existing task done, optionally adding a completion note.",
   paramsHint: "task_id (required), note (optional)",
   parameters: schema,
@@ -21,13 +21,11 @@ export const completeTaskTool: AgentTool = {
       const found = requireTask(deps, args.task_id);
       if ("error" in found) return { ok: false, error: found.error };
       const task = found.task;
-      const before = snapshot(task);
       const result = await deps.store.completeTask(task.id, args.note);
       if (!result.ok) return { ok: false, error: result.message ?? "complete failed" };
       return {
         ok: true,
-        summary: `Marked "${task.title}" done`,
-        undo: { kind: "restore_task", taskId: task.id, before }
+        summary: `Marked "${task.title}" done`
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "invalid complete" };

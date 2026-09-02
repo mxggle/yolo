@@ -7,7 +7,10 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        neutral: "bg-muted text-muted-foreground ring-border",
+        // `muted-foreground` on `muted` only reaches 4.3:1 in light mode — a
+        // near-miss that still fails AA. Softened ink clears it (≈6.8:1) while
+        // staying quieter than the semantic variants.
+        neutral: "bg-muted text-foreground/75 ring-border",
         primary: "bg-primary-soft text-primary-soft-foreground ring-primary/15",
         success: "bg-success-soft text-success-soft-foreground ring-success/20",
         warning: "bg-warning-soft text-warning-soft-foreground ring-warning/20",

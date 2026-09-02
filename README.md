@@ -201,7 +201,9 @@ The core desktop workflow is complete. The next phase makes Yolo truly **AI-nati
 - [ ] 💬 **AI-native capture** — natural-language quick-add and smart stop-notes
 - [ ] 🖥 **Desktop power features** — system tray, global shortcuts, mini floating timer, notifications
 
-See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased plan and architecture decisions.
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased plan and architecture decisions,
+and [`docs/agent-first-plan.md`](docs/agent-first-plan.md) for the engineering plan that makes
+the agent the app's main surface.
 
 ---
 

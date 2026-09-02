@@ -11,7 +11,9 @@ const { mockAssistant } = vi.hoisted(() => ({
     steps: [] as string[],
     error: null as string | null,
     streamingMessageId: null as string | null,
+    queuedSteer: null as string | null,
     send: vi.fn(),
+    steer: vi.fn(),
     stop: vi.fn(),
     regenerateLast: vi.fn(),
     editUserMessage: vi.fn(),
@@ -126,6 +128,33 @@ describe("Composer", () => {
     fireInput(textarea(container), "another");
     fireKey(textarea(container), "Enter");
     expect(mockAssistant.send).not.toHaveBeenCalled();
+  });
+
+  it("W8: Enter while busy queues a steer for the running turn instead", () => {
+    mockAssistant.status = "streaming";
+    const container = render(<Composer />);
+    fireInput(textarea(container), "actually stop there");
+    fireKey(textarea(container), "Enter");
+    expect(mockAssistant.steer).toHaveBeenCalledWith("actually stop there");
+    expect(mockAssistant.send).not.toHaveBeenCalled();
+    // The box empties, so a second thought can be typed straight away.
+    expect(textarea(container).value).toBe("");
+  });
+
+  it("W8: the composer stays usable during a run and says Enter steers", () => {
+    mockAssistant.status = "thinking";
+    const container = render(<Composer />);
+    expect(textarea(container).disabled).toBe(false);
+    expect(container.textContent).toContain("to steer this turn");
+  });
+
+  it("W8: a queued steer is visible, not swallowed", () => {
+    mockAssistant.status = "streaming";
+    mockAssistant.queuedSteer = "actually stop there";
+    const container = render(<Composer />);
+    const line = container.querySelector("[data-queued-steer]");
+    expect(line?.textContent).toContain("actually stop there");
+    mockAssistant.queuedSteer = null;
   });
 
   it("AI-UI-06: shows a Stop button that calls stop while thinking", () => {

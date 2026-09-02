@@ -1,3 +1,5 @@
+mod oauth;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -12,13 +14,14 @@ use tauri::{
 const TRAY_ID: &str = "yolo-status";
 
 /// Inset of the native macOS traffic-light buttons from the window's top-left,
-/// in points. Tuned so the buttons land inside the floating sidebar's header
-/// (see `AppShell`'s macOS layout). Adjust together with the sidebar's top/left
-/// margins if those change.
+/// in points. The sidebar is flush against the window edge and opens with a
+/// 44pt header (see `AppShell`); y centers the 14pt buttons in that header,
+/// x is the standard macOS left inset. Adjust together with the header height
+/// if that changes.
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHT_INSET_X: f64 = 19.0;
 #[cfg(target_os = "macos")]
-const TRAFFIC_LIGHT_INSET_Y: f64 = 22.0;
+const TRAFFIC_LIGHT_INSET_Y: f64 = 15.0;
 
 /// Move the native window buttons (close/minimize/zoom) to the given inset from
 /// the window's top-left corner. macOS re-lays these out on resize and
@@ -606,7 +609,8 @@ pub fn run() {
             show_notification_window,
             take_notification_payload,
             reveal_notification_window,
-            close_notification_window
+            close_notification_window,
+            oauth::start_oauth_callback
         ])
         .run(tauri::generate_context!())
         .expect("error while running Yolo");

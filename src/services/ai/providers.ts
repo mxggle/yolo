@@ -1,5 +1,7 @@
 import type { AiProvider, AppSettings } from "../../types";
 import type { ParsedToolCall } from "./assistant/responseParser";
+import { getProvider } from "./providerCatalog";
+import { toGeminiFunctionParameters } from "./toolSchema";
 
 export type { ParsedToolCall };
 
@@ -30,7 +32,14 @@ export type ChatRole = "user" | "assistant";
 
 /** A tool call the assistant made, carried in structured form so providers with
  *  native tool calling see their own tool_use/tool_call format on replay. */
-export type ToolCallPart = { id: string; name: string; args: unknown };
+export type ToolCallPart = {
+  id: string;
+  name: string;
+  args: unknown;
+  /** Gemini thinking signature, kept on the same functionCall part when a
+   * native model turn is replayed. */
+  thoughtSignature?: string;
+};
 
 /** The result of one tool call, paired back to the call by id. */
 export type ToolResultPart = { id: string; name: string; content: string };
@@ -64,30 +73,50 @@ export type ChatInput = {
   tools?: ChatToolSpec[];
 };
 
-export const PROVIDER_LABELS: Record<AiProvider, string> = {
-  anthropic: "Claude (Anthropic)",
-  openai: "OpenAI",
-  gemini: "Google Gemini",
-  custom: "Custom (OpenAI-compatible)"
-};
-
-export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  anthropic: "claude-opus-4-8",
-  openai: "gpt-5.1",
-  gemini: "gemini-2.5-flash",
-  custom: ""
-};
+export { DEFAULT_MODELS, PROVIDER_LABELS } from "./providerCatalog";
 
 const DEFAULT_MAX_TOKENS = 2048;
 
 export function resolveModel(settings: AiSettings): string {
   const model = settings.aiModel.trim();
-  return model.length > 0 ? model : DEFAULT_MODELS[settings.aiProvider];
+  return model.length > 0 ? model : getProvider(settings.aiProvider).defaultModel;
 }
 
 /** Strips a trailing slash so URL joining stays predictable. */
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "");
+}
+
+/**
+ * The API base every request is built on: the user's override when they set one
+ * (custom endpoints, a relocated Ollama), otherwise the provider's own base.
+ */
+export function resolveBaseUrl(settings: AiSettings): string {
+  const provider = getProvider(settings.aiProvider);
+  const override = normalizeBaseUrl(settings.aiBaseUrl);
+  const baseUrl = override.length > 0 ? override : normalizeBaseUrl(provider.baseUrl);
+  if (baseUrl.length === 0) {
+    throw new Error(
+      `${provider.label} needs a base URL (e.g. http://localhost:11434/v1) — set one in Settings → AI`
+    );
+  }
+  return baseUrl;
+}
+
+/**
+ * Headers for an OpenAI-compatible endpoint. The key is optional so local
+ * runtimes (Ollama, LM Studio) work without one, and OpenRouter gets the
+ * attribution headers it asks integrations to send.
+ */
+export function openAiCompatibleHeaders(settings: AiSettings): Record<string, string> {
+  const key = settings.aiApiKey.trim();
+  return {
+    "Content-Type": "application/json",
+    ...(key.length > 0 ? { Authorization: `Bearer ${key}` } : {}),
+    ...(settings.aiProvider === "openrouter"
+      ? { "HTTP-Referer": "https://yolo.app", "X-Title": "Yolo" }
+      : {})
+  };
 }
 
 function buildOpenAiCompatibleRequest(
@@ -97,10 +126,7 @@ function buildOpenAiCompatibleRequest(
 ): AiRequest {
   return {
     url: `${normalizeBaseUrl(baseUrl)}/chat/completions`,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${settings.aiApiKey}`
-    },
+    headers: openAiCompatibleHeaders(settings),
     body: {
       model: resolveModel(settings),
       messages: [
@@ -112,16 +138,28 @@ function buildOpenAiCompatibleRequest(
   };
 }
 
+export function anthropicHeaders(settings: AiSettings): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    "x-api-key": settings.aiApiKey,
+    "anthropic-version": "2023-06-01"
+  };
+}
+
+export function geminiHeaders(settings: AiSettings): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    "x-goog-api-key": settings.aiApiKey
+  };
+}
+
 export function buildAiRequest(settings: AiSettings, input: GenerateInput): AiRequest {
-  switch (settings.aiProvider) {
+  const baseUrl = resolveBaseUrl(settings);
+  switch (getProvider(settings.aiProvider).kind) {
     case "anthropic":
       return {
-        url: "https://api.anthropic.com/v1/messages",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": settings.aiApiKey,
-          "anthropic-version": "2023-06-01"
-        },
+        url: `${baseUrl}/messages`,
+        headers: anthropicHeaders(settings),
         body: {
           model: resolveModel(settings),
           max_tokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
@@ -130,16 +168,11 @@ export function buildAiRequest(settings: AiSettings, input: GenerateInput): AiRe
           ...(input.temperature !== undefined ? { temperature: input.temperature } : {})
         }
       };
-    case "openai":
-      return buildOpenAiCompatibleRequest("https://api.openai.com/v1", settings, input);
     case "gemini": {
       const model = resolveModel(settings);
       return {
-        url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": settings.aiApiKey
-        },
+        url: `${baseUrl}/models/${model}:generateContent`,
+        headers: geminiHeaders(settings),
         body: {
           systemInstruction: { parts: [{ text: input.system }] },
           contents: [{ role: "user", parts: [{ text: input.prompt }] }],
@@ -149,12 +182,8 @@ export function buildAiRequest(settings: AiSettings, input: GenerateInput): AiRe
         }
       };
     }
-    case "custom": {
-      if (normalizeBaseUrl(settings.aiBaseUrl).length === 0) {
-        throw new Error("Custom provider needs a base URL (e.g. http://localhost:11434/v1)");
-      }
-      return buildOpenAiCompatibleRequest(settings.aiBaseUrl, settings, input);
-    }
+    case "openai":
+      return buildOpenAiCompatibleRequest(baseUrl, settings, input);
   }
 }
 
@@ -200,10 +229,7 @@ function buildOpenAiCompatibleChatRequest(
 ): AiRequest {
   return {
     url: `${normalizeBaseUrl(baseUrl)}/chat/completions`,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${settings.aiApiKey}`
-    },
+    headers: openAiCompatibleHeaders(settings),
     body: {
       model: resolveModel(settings),
       messages: [
@@ -264,7 +290,10 @@ function toGeminiContents(messages: ChatTurn[]): Record<string, unknown>[] {
       const parts: Record<string, unknown>[] = [];
       if (turn.content.trim().length > 0) parts.push({ text: turn.content });
       for (const call of turn.toolCalls) {
-        parts.push({ functionCall: { name: call.name, args: toolArgsObject(call.args) } });
+        parts.push({
+          functionCall: { name: call.name, args: toolArgsObject(call.args) },
+          ...(call.thoughtSignature !== undefined ? { thoughtSignature: call.thoughtSignature } : {})
+        });
       }
       return { role, parts };
     }
@@ -280,15 +309,12 @@ function toGeminiContents(messages: ChatTurn[]): Record<string, unknown>[] {
 }
 
 export function buildChatRequest(settings: AiSettings, input: ChatInput): AiRequest {
-  switch (settings.aiProvider) {
+  const baseUrl = resolveBaseUrl(settings);
+  switch (getProvider(settings.aiProvider).kind) {
     case "anthropic":
       return {
-        url: "https://api.anthropic.com/v1/messages",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": settings.aiApiKey,
-          "anthropic-version": "2023-06-01"
-        },
+        url: `${baseUrl}/messages`,
+        headers: anthropicHeaders(settings),
         body: {
           model: resolveModel(settings),
           max_tokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
@@ -307,18 +333,13 @@ export function buildChatRequest(settings: AiSettings, input: ChatInput): AiRequ
             : {})
         }
       };
-    case "openai":
-      return buildOpenAiCompatibleChatRequest("https://api.openai.com/v1", settings, input);
     case "gemini": {
       const model = resolveModel(settings);
       const action = input.stream ? "streamGenerateContent" : "generateContent";
       const query = input.stream ? "?alt=sse" : "";
       return {
-        url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}${query}`,
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": settings.aiApiKey
-        },
+        url: `${baseUrl}/models/${model}:${action}${query}`,
+        headers: geminiHeaders(settings),
         body: {
           systemInstruction: { parts: [{ text: input.system }] },
           contents: toGeminiContents(input.messages),
@@ -326,11 +347,17 @@ export function buildChatRequest(settings: AiSettings, input: ChatInput): AiRequ
             ? {
                 tools: [
                   {
-                    functionDeclarations: input.tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      ...(tool.parameters ? { parameters: tool.parameters } : {})
-                    }))
+                    // Gemini parses declarations into a protobuf `Schema`, so
+                    // every JSON Schema keyword outside its subset must be
+                    // translated or dropped before the request goes out.
+                    functionDeclarations: input.tools.map((tool) => {
+                      const parameters = toGeminiFunctionParameters(tool.parameters);
+                      return {
+                        name: tool.name,
+                        description: tool.description,
+                        ...(parameters ? { parameters } : {})
+                      };
+                    })
                   }
                 ]
               }
@@ -341,12 +368,8 @@ export function buildChatRequest(settings: AiSettings, input: ChatInput): AiRequ
         }
       };
     }
-    case "custom": {
-      if (normalizeBaseUrl(settings.aiBaseUrl).length === 0) {
-        throw new Error("Custom provider needs a base URL (e.g. http://localhost:11434/v1)");
-      }
-      return buildOpenAiCompatibleChatRequest(settings.aiBaseUrl, settings, input);
-    }
+    case "openai":
+      return buildOpenAiCompatibleChatRequest(baseUrl, settings, input);
   }
 }
 
@@ -381,6 +404,10 @@ type GeminiResponse = {
       parts?: Array<{
         text?: string;
         functionCall?: { name?: string; args?: Record<string, unknown> };
+        thoughtSignature?: string;
+        /** Accept the snake_case spelling emitted by some compatibility
+         * endpoints, while always serializing Gemini requests as camelCase. */
+        thought_signature?: string;
       }>;
     };
   }>;
@@ -394,7 +421,7 @@ export function parseAiResponse(
   let truncated = false;
   const toolCalls: ParsedToolCall[] = [];
 
-  switch (provider) {
+  switch (getProvider(provider).kind) {
     case "anthropic": {
       const response = payload as AnthropicResponse;
       truncated = response.stop_reason === "max_tokens";
@@ -414,8 +441,7 @@ export function parseAiResponse(
       }
       break;
     }
-    case "openai":
-    case "custom": {
+    case "openai": {
       const response = payload as OpenAiResponse;
       const choice = response.choices?.[0];
       truncated = choice?.finish_reason === "length";
@@ -447,12 +473,23 @@ export function parseAiResponse(
       const response = payload as GeminiResponse;
       truncated = response.candidates?.[0]?.finishReason === "MAX_TOKENS";
       const parts = response.candidates?.[0]?.content?.parts ?? [];
-      const calls = parts
-        .map((p) => p.functionCall)
-        .filter(
-          (c): c is { name: string; args?: Record<string, unknown> } => typeof c?.name === "string"
-        )
-        .map((c) => ({ name: c.name, args: c.args ?? {} }));
+      const calls = parts.flatMap((part) => {
+        const call = part.functionCall;
+        if (typeof call?.name !== "string") return [];
+        const thoughtSignature =
+          typeof part.thoughtSignature === "string"
+            ? part.thoughtSignature
+            : typeof part.thought_signature === "string"
+              ? part.thought_signature
+              : undefined;
+        return [
+          {
+            name: call.name,
+            args: call.args ?? {},
+            ...(thoughtSignature !== undefined ? { thoughtSignature } : {})
+          }
+        ];
+      });
       if (calls.length > 0) {
         toolCalls.push(...calls);
       } else {
@@ -478,6 +515,23 @@ export function isUnsupportedTemperatureError(status: number, detail: string | n
     /temperature/i.test(detail) &&
     /unsupported|not support|only the default|invalid/i.test(detail)
   );
+}
+
+/** Provider 400s that point at the tool declarations rather than at the
+ *  conversation: an unsupported schema keyword, a rejected name, a malformed
+ *  parameter object. Gemini names `function_declarations`, Anthropic names
+ *  `tools.N.input_schema`, OpenAI says "Invalid schema for function". */
+const TOOL_SCHEMA_ERROR_RE =
+  /function_declarations|input_schema|invalid schema for function|tools\[\d+\]|tools\.\d+/i;
+
+/**
+ * True when a 400 was caused by the tool declarations themselves. The turn can
+ * still run with native tools dropped: the system prompt documents a JSON
+ * `tool_calls` text protocol that the tool loop parses as a fallback, so the
+ * assistant degrades to slightly less reliable tool use instead of failing.
+ */
+export function isToolSchemaRejection(status: number, detail: string | null): boolean {
+  return status === 400 && detail !== null && TOOL_SCHEMA_ERROR_RE.test(detail);
 }
 
 /** Map a provider HTTP failure to the user-facing error the UI shows. */

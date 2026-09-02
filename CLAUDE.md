@@ -32,8 +32,14 @@ the day, run one focus, review the truth.
 
 - The in-app assistant lives in `src/services/ai/assistant/` (context builder →
   system prompt → runner), with state in `src/stores/assistantStore.ts` and UI
-  in `src/components/assistant/`. It is **propose-then-confirm**: it proposes
-  task changes the user approves; it never mutates tasks directly.
+  in `src/components/assistant/`. Every write crosses one **permission gate**
+  (`plan` / `ask` / `auto`) that weighs the autonomy level against the specific
+  call, not the tool: `plan` and `ask` propose and wait; `auto` may apply a
+  change it can undo atomically, while anything destructive — or flagged
+  `confirmInAuto` — still stops at a confirmation card at every level. Reads
+  never confirm. Agent-initiated (trigger) runs are clamped to `ask` regardless
+  of the user's level (`effectivePermissionLevel`), so an unprompted run always
+  proposes and never writes.
 - Retrospective analytics live in `src/services/retrospect/` — pure functions
   computing estimate-vs-actual **calibration**, **slip/blocker** analysis, and a
   **weekly review** from time entries + tasks, orchestrated by

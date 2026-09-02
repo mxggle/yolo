@@ -216,14 +216,19 @@ describe("read tools", () => {
 
 describe("get_task", () => {
   it("returns a full line for a known id and a controlled error for unknown (AI-TOOL-02)", async () => {
+    const duration = vi.fn(async () => 49 * 60);
+    const knownDeps = deps([task({ id: "t1", title: "Write report", planned_start_time: "09:00", planned_end_time: "10:00" })]);
+    knownDeps.store.getTaskDurationSeconds = duration;
     const known = await getTaskTool.execute(
       { task_id: "t1" },
-      deps([task({ id: "t1", title: "Write report", planned_start_time: "09:00", planned_end_time: "10:00" })])
+      knownDeps
     );
     expect(known.ok).toBe(true);
     if (known.ok) {
       expect(known.summary).toContain('[t1] "Write report"');
       expect(known.summary).toContain("09:00-10:00");
+      expect(known.summary).toContain("spent 49m");
+      expect(known.data).toEqual(expect.objectContaining({ elapsed_seconds: 49 * 60 }));
     }
 
     const unknown = await getTaskTool.execute({ task_id: "ghost" }, deps([task({ id: "t1" })]));
@@ -303,7 +308,7 @@ describe("daily_summary", () => {
     status: "light"
   };
 
-  it("summarizes today and an explicit date scope (AI-TOOL-07)", async () => {
+  it("summarizes today and only the selected explicit date (AI-TOOL-07)", async () => {
     const today = await dailySummaryTool.execute({ scope: "today" }, deps([], { ctx: { briefing } }));
     expect(today.ok).toBe(true);
     if (today.ok) {
@@ -311,9 +316,13 @@ describe("daily_summary", () => {
       expect(today.summary).toContain("light");
     }
 
-    const date = await dailySummaryTool.execute({ scope: "2026-06-24" }, deps([], { ctx: { briefing } }));
+    const date = await dailySummaryTool.execute({ scope: "2026-06-23" }, deps([], { ctx: { briefing } }));
     expect(date.ok).toBe(true);
-    if (date.ok) expect(date.summary).toContain("daily_summary(2026-06-24)");
+    if (date.ok) expect(date.summary).toContain("daily_summary(2026-06-23)");
+
+    const unavailable = await dailySummaryTool.execute({ scope: "2026-06-24" }, deps([], { ctx: { briefing } }));
+    expect(unavailable.ok).toBe(false);
+    if (!unavailable.ok) expect(unavailable.error).toContain("select 2026-06-24 first");
   });
 
   it("rejects an invalid scope (AI-TOOL-07)", async () => {

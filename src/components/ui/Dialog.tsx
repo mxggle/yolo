@@ -47,7 +47,7 @@ export function Dialog({
             aria-label={ariaLabel}
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              "relative w-full rounded-2xl border border-border bg-surface shadow-pop outline-none dark:ring-1 dark:ring-inset dark:ring-white/[0.05]",
+              "relative w-full rounded-xl border border-border bg-surface shadow-pop outline-none dark:ring-1 dark:ring-inset dark:ring-white/[0.05]",
               "data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out",
               sizes[size],
               className

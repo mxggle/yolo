@@ -8,7 +8,13 @@ import { useUiStore } from "../stores/uiStore";
  * renders the task (Today, Backlog, …).
  */
 export function useTaskHighlight<T extends HTMLElement>(taskId: string) {
-  const highlighted = useUiStore((state) => state.highlightedTaskId === taskId);
+  // Two channels feed this: a single applied change (`highlightedTaskId`) and a
+  // whole turn's worth of them from a ViewIntent (`highlightedTaskIds`). The
+  // selector returns a boolean, so subscribing to both stays render-cheap.
+  const highlighted = useUiStore(
+    (state) =>
+      state.highlightedTaskId === taskId || state.highlightedTaskIds.includes(taskId)
+  );
   const ref = useRef<T>(null);
 
   useEffect(() => {

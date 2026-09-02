@@ -4,6 +4,8 @@ import {
   CalendarPlus,
   CalendarX,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Inbox,
   MoreHorizontal,
@@ -25,11 +27,15 @@ import { isTaskOverdue } from "../../utils/taskGrouping";
 import { useTaskHighlight } from "../../hooks/useTaskHighlight";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { surfaceCard } from "../ui/Card";
 import { CategoryDot } from "../ui/CategoryDot";
-import { Field, Input, Select } from "../ui/Field";
+import { Field, Input } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import { SelectMenu, type SelectOption } from "../ui/SelectMenu";
+import { TimeField } from "../ui/TimeField";
 import { cn } from "../../utils/cn";
+import { PRIORITY_LABEL } from "../../utils/taskLabels";
 import { resolveCategoryColor } from "../../utils/category";
 import { StopSessionDialog } from "./StopSessionDialog";
 
@@ -53,6 +59,18 @@ const statusLabel: Record<Task["status"], string> = {
   dropped: "Dropped"
 };
 
+// A card only badges its status when the status is news. "To do" is the
+// default and says nothing, and "In progress" repeats what the disabled
+// "Running" button and the live elapsed count already say — two labels for one
+// fact is what made the card feel cluttered.
+const BADGED_STATUSES = new Set<Task["status"]>(["paused", "done", "dropped"]);
+
+const PRIORITY_OPTIONS: SelectOption<TaskPriority>[] = [
+  { value: "high", label: PRIORITY_LABEL.high },
+  { value: "medium", label: PRIORITY_LABEL.medium },
+  { value: "low", label: PRIORITY_LABEL.low }
+];
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function timeToSortOrder(time: string): number {
@@ -66,7 +84,13 @@ function minimumEstimateMinutes(elapsedSeconds: number): number {
 
 // ── TaskCard ──────────────────────────────────────────────────────────────────
 
-export function TaskCard({ task }: { task: Task }) {
+/**
+ * `preview`: this card is a **projection** of a pending agent proposal, not a
+ * stored row (see `pendingOverlay.ts`, invariant 10). It renders the task as it
+ * *would* look and drops every control, because none of it exists yet — the
+ * only actions a ghost row offers are Apply and Dismiss, which its wrapper owns.
+ */
+export function TaskCard({ task, preview = false }: { task: Task; preview?: boolean }) {
   const categories = useTaskStore((state) => state.categories);
   const tasks = useTaskStore((state) => state.allTasks);
   const activeEntry = useTaskStore((state) => state.activeEntry);
@@ -219,26 +243,48 @@ export function TaskCard({ task }: { task: Task }) {
   // ── Edit view ─────────────────────────────────────────────────────────────
 
   if (editing) {
+    const canSave =
+      Boolean(title.trim()) &&
+      !estimateTooSmall &&
+      !(isTodayPlanTask && (!plannedStart || !validation.ok));
+
+    // An inline editor is a form in everything but markup, so it answers the
+    // keys people already press in one: Enter commits, Escape backs out. Both
+    // live on the text fields rather than the card — inside the category or
+    // time popovers, Escape belongs to the popover.
+    const onFieldKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (canSave) void saveEdit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setEditing(false);
+      }
+    };
+
     return (
-      <div className="rounded-xl border border-border bg-surface p-4 shadow-card motion-safe:animate-fade-in">
+      <div className={cn(surfaceCard, "p-4 motion-safe:animate-fade-in")}>
         <div className="grid gap-3">
           <Field label="Title">
             <Input
               value={title}
+              autoFocus
+              onFocus={(event) => event.currentTarget.select()}
+              onKeyDown={onFieldKeyDown}
               onChange={(event) => setTitle(event.target.value)}
             />
           </Field>
           <Field label="Category">
-            <Select
+            <SelectMenu
+              label="Category"
               value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              {categories.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </Select>
+              onChange={setCategoryId}
+              options={categories.map((item) => ({
+                value: item.id,
+                label: item.name,
+                adornment: <CategoryDot color={item.color} />
+              }))}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Estimate (min)">
@@ -246,34 +292,36 @@ export function TaskCard({ task }: { task: Task }) {
                 type="number"
                 min={minimumEstimate}
                 value={estimate}
+                onKeyDown={onFieldKeyDown}
                 onChange={(event) => setEstimate(event.target.value)}
               />
             </Field>
             <Field label="Priority">
-              <Select
+              <SelectMenu
+                label="Priority"
                 value={priority}
-                onChange={(event) => setPriority(event.target.value as TaskPriority)}
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </Select>
+                onChange={setPriority}
+                options={PRIORITY_OPTIONS}
+              />
             </Field>
           </div>
           {isTodayPlanTask ? (
             <div className="grid grid-cols-2 gap-3">
               <Field label="Today start">
-                <Input
-                  type="time"
+                <TimeField
+                  label="Today start"
                   value={plannedStart}
-                  onChange={(event) => setPlannedStart(event.target.value)}
+                  onChange={setPlannedStart}
+                  className="w-full"
                 />
               </Field>
               <Field label="Today end">
-                <Input
-                  type="time"
+                <TimeField
+                  label="Today end"
                   value={plannedEnd}
-                  onChange={(event) => setPlannedEnd(event.target.value)}
+                  onChange={setPlannedEnd}
+                  className="w-full"
+                  clearable
                 />
               </Field>
             </div>
@@ -289,19 +337,11 @@ export function TaskCard({ task }: { task: Task }) {
               {formatDurationCompact(elapsedSeconds)}).
             </div>
           ) : null}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
               Cancel
             </Button>
-            <Button
-              type="button"
-              onClick={saveEdit}
-              disabled={
-                !title.trim() ||
-                estimateTooSmall ||
-                (isTodayPlanTask && (!plannedStart || !validation.ok))
-              }
-            >
+            <Button type="button" onClick={saveEdit} disabled={!canSave}>
               Save
             </Button>
           </div>
@@ -319,9 +359,12 @@ export function TaskCard({ task }: { task: Task }) {
       <div
         ref={highlightRef}
         className={cn(
-          "group relative overflow-hidden rounded-xl border bg-surface p-3.5 pl-4 shadow-card",
-          "transition-[box-shadow,border-color,transform] duration-fast hover:-translate-y-0.5 hover:border-border-strong hover:shadow-md",
-          isActive ? "border-primary/40 ring-1 ring-inset ring-primary/10" : "border-border",
+          surfaceCard,
+          "group relative overflow-hidden p-3.5 pl-4",
+          // Border + shadow only. Lifting the card on hover moves text under
+          // the cursor, and a list of them ripples as the pointer crosses it.
+          "transition-[box-shadow,border-color] duration-fast hover:border-border-strong hover:shadow-md",
+          isActive && "border-primary/40 ring-1 ring-inset ring-primary/10",
           highlighted && "border-primary ring-2 ring-primary/60"
         )}
       >
@@ -380,7 +423,14 @@ export function TaskCard({ task }: { task: Task }) {
               {category?.name ?? "Inbox"}
             </span>
             {task.priority !== "medium" ? (
-              <span className="capitalize">{task.priority} priority</span>
+              <span className="inline-flex items-center gap-1 font-medium text-foreground/70">
+                {task.priority === "high" ? (
+                  <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                )}
+                {PRIORITY_LABEL[task.priority]}
+              </span>
             ) : null}
             {elapsedSeconds > 0 || estimateSeconds > 0 ? (
               <span className="font-medium tabular-nums text-foreground/70">
@@ -397,18 +447,23 @@ export function TaskCard({ task }: { task: Task }) {
 
         {/* Status badges — right-aligned, even when wrapped alone onto their
             own line by ml-auto pushing them to the row's end. */}
-        <div className="ml-auto flex shrink-0 flex-col items-end gap-1.5">
-          {!validation.ok ? <Badge variant="danger" dot>Conflict</Badge> : null}
-          <Badge variant={statusVariant[task.status]} dot>
-            {statusLabel[task.status]}
-          </Badge>
-        </div>
+        {!validation.ok || BADGED_STATUSES.has(task.status) ? (
+          <div className="ml-auto flex shrink-0 flex-col items-end gap-1.5">
+            {!validation.ok ? <Badge variant="danger" dot>Conflict</Badge> : null}
+            {BADGED_STATUSES.has(task.status) ? (
+              <Badge variant={statusVariant[task.status]} dot>
+                {statusLabel[task.status]}
+              </Badge>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Action row. Text labels are kept whenever there's room: the action
           buttons wrap to a second line before their labels are dropped, so the
           menu is never clipped. Labels only collapse to icon-only below ~12rem
           of pane width, where even a wrapped layout would get too tall. */}
+      {preview ? null : (
       <div className="mt-3.5 flex items-start gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {task.status === "paused" ? (
@@ -417,7 +472,6 @@ export function TaskCard({ task }: { task: Task }) {
               size="sm"
               onClick={handleStart}
               aria-label="Resume"
-              title="Resume"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden @[12rem]:inline">Resume</span>
@@ -430,7 +484,6 @@ export function TaskCard({ task }: { task: Task }) {
               onClick={handleStart}
               disabled={isActive}
               aria-label={isActive ? "Running" : "Start"}
-              title={isActive ? "Running" : "Start"}
             >
               <Play className="h-3.5 w-3.5" />
               <span className="hidden @[12rem]:inline">
@@ -444,7 +497,6 @@ export function TaskCard({ task }: { task: Task }) {
             variant="secondary"
             onClick={handleDone}
             aria-label="Done"
-            title="Done"
           >
             <Check className="h-3.5 w-3.5" />
             <span className="hidden @[12rem]:inline">Done</span>
@@ -459,6 +511,7 @@ export function TaskCard({ task }: { task: Task }) {
                 icon={MoreHorizontal}
                 label="More task actions"
                 variant="secondary"
+                size="sm"
               />
             }
           >
@@ -528,14 +581,17 @@ export function TaskCard({ task }: { task: Task }) {
           </Menu>
         </div>
       </div>
+      )}
       </div>
-      <StopSessionDialog
-        open={stopOpen}
-        onOpenChange={setStopOpen}
-        taskId={task.id}
-        getElapsedSeconds={() => elapsedSeconds}
-        hasSession={elapsedSeconds > 0 || task.status !== "todo"}
-      />
+      {preview ? null : (
+        <StopSessionDialog
+          open={stopOpen}
+          onOpenChange={setStopOpen}
+          taskId={task.id}
+          getElapsedSeconds={() => elapsedSeconds}
+          hasSession={elapsedSeconds > 0 || task.status !== "todo"}
+        />
+      )}
     </>
   );
 }

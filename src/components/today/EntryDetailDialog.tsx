@@ -8,7 +8,8 @@ import { formatDurationCompact } from "../../utils/duration";
 import { Button } from "../ui/Button";
 import { CategoryDot } from "../ui/CategoryDot";
 import { Dialog, DialogDescription, DialogTitle } from "../ui/Dialog";
-import { Field, Input, Select, Textarea } from "../ui/Field";
+import { Field, Input, Textarea } from "../ui/Field";
+import { SelectMenu } from "../ui/SelectMenu";
 
 export function EntryDetailDialog({
   entry,
@@ -105,15 +106,15 @@ export function EntryDetailDialog({
       </DialogDescription>
 
       {/* Session facts — always read-only. */}
-      <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border border-border bg-muted/40 p-3">
+      <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg border border-border bg-surface-2 p-3">
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Time</div>
+          <div className="text-micro font-medium uppercase text-muted-foreground">Time</div>
           <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
             {format(start, "HH:mm")} – {end ? format(end, "HH:mm") : "now"}
           </div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Duration</div>
+          <div className="text-micro font-medium uppercase text-muted-foreground">Duration</div>
           <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
             {formatDurationCompact(durationSeconds)}
             {estimateMinutes > 0 ? (
@@ -122,7 +123,7 @@ export function EntryDetailDialog({
           </div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Completion</div>
+          <div className="text-micro font-medium uppercase text-muted-foreground">Completion</div>
           <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
             {entry.completion_rate != null ? `${entry.completion_rate}%` : "—"}
           </div>
@@ -144,16 +145,16 @@ export function EntryDetailDialog({
               />
             </Field>
             <Field label="Category">
-              <Select
+              <SelectMenu
+                label="Category"
                 value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
-              >
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </Select>
+                onChange={setCategoryId}
+                options={categories.map((category) => ({
+                  value: category.id,
+                  label: category.name,
+                  adornment: <CategoryDot color={category.color} />
+                }))}
+              />
             </Field>
           </div>
           <Field label="What did you work on?">
@@ -235,7 +236,7 @@ function DetailSection({ label, value }: { label: string; value: string | null }
   if (!value) return null;
   return (
     <div>
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-micro font-medium uppercase text-muted-foreground">{label}</div>
       <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">{value}</p>
     </div>
   );

@@ -20,6 +20,10 @@ export const COMMANDS: SlashCommand[] = [
   { name: "clear", label: "Clear", description: "Clear the conversation", icon: Eraser, immediate: true }
 ];
 
+/** Card width (`w-64`) and the air kept between it and the window edge. */
+const MENU_WIDTH = 256;
+const MENU_MARGIN = 8;
+
 type SlashCommandMenuProps = {
   query: string;
   anchorRect: DOMRect | null;
@@ -27,14 +31,18 @@ type SlashCommandMenuProps = {
   onClose: () => void;
 };
 
+/** Commands a `/token` matches. Exported so the composer can tell whether the
+ *  menu will have anything to offer *before* it decides who owns the Enter key. */
+export function matchCommands(query: string): SlashCommand[] {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) return COMMANDS;
+  return COMMANDS.filter(
+    (cmd) => cmd.name.toLowerCase().includes(needle) || cmd.label.toLowerCase().includes(needle)
+  );
+}
+
 export function SlashCommandMenu({ query, anchorRect, onSelect, onClose }: SlashCommandMenuProps) {
-  const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle.length === 0) return COMMANDS;
-    return COMMANDS.filter(
-      (cmd) => cmd.name.toLowerCase().includes(needle) || cmd.label.toLowerCase().includes(needle)
-    );
-  }, [query]);
+  const matches = useMemo(() => matchCommands(query), [query]);
 
   const [highlighted, setHighlighted] = useState(0);
   useEffect(() => {
@@ -85,8 +93,19 @@ export function SlashCommandMenu({ query, anchorRect, onSelect, onClose }: Slash
     };
   }, [matches, highlighted, onSelect, onClose]);
 
+  // `anchorRect` is a viewport rect, so the card is positioned in the viewport
+  // (`fixed`) rather than inside the composer: the thread column clips its own
+  // overflow, and an absolutely-placed card read those viewport coordinates as
+  // offsets from the composer and landed outside — clipped — in every window.
+  // `left` is clamped so a narrow column can't push the card off either edge.
   const style: React.CSSProperties = anchorRect
-    ? { left: anchorRect.left, bottom: window.innerHeight - anchorRect.top + 8 }
+    ? {
+        left: Math.max(
+          MENU_MARGIN,
+          Math.min(anchorRect.left, window.innerWidth - MENU_WIDTH - MENU_MARGIN)
+        ),
+        bottom: window.innerHeight - anchorRect.top + 8
+      }
     : { left: 0, top: 0 };
 
   return (
@@ -97,7 +116,7 @@ export function SlashCommandMenu({ query, anchorRect, onSelect, onClose }: Slash
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.14 }}
       style={style}
-      className="absolute z-50 w-64 rounded-lg border border-border bg-elevated p-1 shadow-pop"
+      className="fixed z-50 w-64 rounded-lg border border-border bg-surface p-1 shadow-pop dark:ring-1 dark:ring-inset dark:ring-white/[0.05]"
       role="listbox"
     >
       {matches.length === 0 ? (
@@ -109,16 +128,17 @@ export function SlashCommandMenu({ query, anchorRect, onSelect, onClose }: Slash
             <button
               key={cmd.name}
               type="button"
+              role="option"
               data-cmd={cmd.name}
               aria-selected={index === highlighted}
               onMouseEnter={() => setHighlighted(index)}
               onClick={() => onSelect(cmd)}
               className={
-                "flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors " +
+                "flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left outline-none transition-colors duration-fast " +
                 (index === highlighted ? "bg-muted" : "hover:bg-muted")
               }
             >
-              <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
               <span className="flex min-w-0 flex-col">
                 <span className="text-xs font-medium text-foreground">/{cmd.name}</span>
                 <span className="truncate text-[11px] text-muted-foreground">{cmd.description}</span>

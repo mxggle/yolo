@@ -21,7 +21,7 @@ export function ConfirmDialog() {
         <>
           <div className="flex items-start gap-3.5">
             <div
-              className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${
+              className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${
                 request.danger
                   ? "bg-destructive-soft text-destructive ring-destructive/20"
                   : "bg-primary-soft text-primary ring-primary/15"

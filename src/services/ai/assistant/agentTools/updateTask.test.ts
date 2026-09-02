@@ -26,12 +26,13 @@ function task(p: Partial<Task> & { id: string }): Task {
 
 function deps(
   tasks: Task[],
-  overrides: Partial<Record<"updateTask" | "startTask" | "pauseActiveTask" | "completeTask" | "dropTask", ReturnType<typeof vi.fn>>> = {}
+  overrides: Partial<Record<"updateTask" | "startTask" | "pauseActiveTask" | "completeTask" | "dropTask" | "getTaskDurationSeconds", ReturnType<typeof vi.fn>>> = {}
 ): AgentToolDeps {
   return {
     store: {
       getAllTasks: () => tasks,
       getCategories: () => [{ id: "c1", name: "Dev" }],
+      getTaskDurationSeconds: overrides.getTaskDurationSeconds ?? vi.fn(async () => 0),
       createTask: vi.fn(),
       updateTask: overrides.updateTask ?? vi.fn(async () => ({ ok: true })),
       deleteTask: vi.fn(),
@@ -76,7 +77,21 @@ describe("update_task tool", () => {
     expect(res.ok).toBe(false);
   });
 
-  it("edits fields via update and routes the status change through the lifecycle method (AI-TOOL-09)", async () => {
+  it("raises an estimate to the recorded duration instead of producing an invalid write", async () => {
+    const t = task({ id: "t1", estimated_minutes: 60 });
+    const update = vi.fn(async () => ({ ok: true }));
+    const getDuration = vi.fn(async () => 48 * 60 + 1);
+    const res = await updateTaskTool.execute(
+      { task_id: "t1", estimated_minutes: 30 },
+      deps([t], { updateTask: update, getTaskDurationSeconds: getDuration })
+    );
+
+    expect(res.ok).toBe(true);
+    expect(update).toHaveBeenCalledWith("t1", { estimated_minutes: 49 });
+    if (res.ok) expect(res.summary).toContain("at least 49m already spent");
+  });
+
+  it("rejects mixed field and lifecycle changes so they cannot partially apply (AI-TOOL-09)", async () => {
     const t = task({
       id: "t1",
       title: "Old",
@@ -107,34 +122,10 @@ describe("update_task tool", () => {
       },
       deps([t], { updateTask: update, startTask })
     );
-    expect(res.ok).toBe(true);
-    // Field edits go through updateTask WITHOUT a raw status write...
-    const updateArgs = (update.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
-    expect(updateArgs).toMatchObject({
-      title: "New",
-      description: "new desc",
-      category_id: "c1",
-      priority: "high",
-      estimated_minutes: 60,
-      due_date: "2026-06-24",
-      planned_start_time: "10:00",
-      planned_end_time: "11:00"
-    });
-    expect(updateArgs.status).toBeUndefined();
-    // ...and the status transition is routed through start_task's lifecycle.
-    expect(startTask).toHaveBeenCalledWith("t1");
-    if (res.ok) {
-      expect(res.undo).toEqual({
-        kind: "restore_task",
-        taskId: "t1",
-        before: expect.objectContaining({
-          title: "Old",
-          status: "todo",
-          completed_at: null,
-          dropped_at: null
-        })
-      });
-    }
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toContain("separate call");
+    expect(update).not.toHaveBeenCalled();
+    expect(startTask).not.toHaveBeenCalled();
   });
 
   it("routes status→done through complete_task, not a raw status write", async () => {
@@ -165,9 +156,6 @@ describe("update_task tool", () => {
     const res = await updateTaskTool.execute({ task_id: "t1", status: "todo" }, deps([t], { updateTask: update }));
     expect(res.ok).toBe(true);
     expect(update).toHaveBeenCalledWith("t1", expect.objectContaining({ status: "todo", completed_at: null, dropped_at: null }));
-    if (res.ok) {
-      // Undo must restore the prior completion stamp, not silently drop it.
-      expect(res.undo).toMatchObject({ before: { completed_at: "2026-06-20T00:00:00.000Z" } });
-    }
+    if (res.ok) expect(res.undo).toBeUndefined();
   });
 });

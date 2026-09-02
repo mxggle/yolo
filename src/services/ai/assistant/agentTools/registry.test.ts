@@ -24,10 +24,12 @@ describe("agent tool registry", () => {
   it("exposes date filtering for list_tasks to native tool callers", () => {
     const listSpec = nativeToolSpecs().find((tool) => tool.name === "list_tasks");
     expect(listSpec?.description).toContain("due_date");
+    // due_date is nullable ("null" means backlog), which draft 2020-12 spells
+    // as an anyOf with a null branch rather than an OpenAPI `nullable` flag.
     expect(listSpec?.parameters).toEqual(
       expect.objectContaining({
         properties: expect.objectContaining({
-          due_date: expect.objectContaining({ type: "string" })
+          due_date: { anyOf: [{ type: "string" }, { type: "null" }] }
         })
       })
     );

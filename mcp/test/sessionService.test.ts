@@ -67,16 +67,16 @@ describe("sessionService", () => {
     expect(closed?.duration_seconds).toBe(600);
   });
 
-  it("auto-pause discards a trivial block from the switched-away task", () => {
+  it("auto-pause preserves a short truthful block from the switched-away task", () => {
     insertEntry(db, { id: "e-a", task_id: "a", start_at: secondsAgo(5), end_at: null });
 
     const result = session.start("b");
 
     expect(result.pausedTaskId).toBe("a");
-    expect(entries(db).map((e) => e.task_id)).toEqual(["b"]);
+    expect(entries(db).map((e) => e.task_id)).toEqual(["a", "b"]);
   });
 
-  it("restarting within the continuation window reopens the previous block", () => {
+  it("restarting shortly after a pause creates a new truthful block", () => {
     insertEntry(db, {
       id: "e-a",
       task_id: "a",
@@ -87,10 +87,10 @@ describe("sessionService", () => {
 
     const result = session.start("a");
 
-    expect(result.resumedPreviousBlock).toBe(true);
-    expect(result.entry.id).toBe("e-a");
+    expect(result.resumedPreviousBlock).toBe(false);
+    expect(result.entry.id).not.toBe("e-a");
     expect(result.entry.end_at).toBeNull();
-    expect(entries(db)).toHaveLength(1);
+    expect(entries(db)).toHaveLength(2);
   });
 
   it("restarting after the window opens a new block", () => {

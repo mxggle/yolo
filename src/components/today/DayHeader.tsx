@@ -50,15 +50,21 @@ export function DayHeader() {
     return sum + Math.max(0, Math.floor(live));
   }, 0);
 
+  const sessionCount = segments.length;
+  const timelineLabel =
+    focusedSeconds > 0
+      ? `Day timeline: ${formatDurationCompact(focusedSeconds)} tracked across ${sessionCount} ${
+          sessionCount === 1 ? "session" : "sessions"
+        }.`
+      : "Day timeline: nothing tracked yet today.";
+
   return (
     <header className="shrink-0 px-5 pb-3 pt-0.5">
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold leading-tight tracking-tight">
+          <h1 className="truncate text-2xl font-semibold leading-tight tracking-tight">
             <span className="text-gradient">{format(now, "EEEE")}</span>
-            <span className="font-semibold text-muted-foreground">
-              {format(now, ", MMMM d")}
-            </span>
+            <span className="text-muted-foreground">{format(now, ", MMMM d")}</span>
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {greetingFor(now.getHours())} — make the hours count.
@@ -68,7 +74,7 @@ export function DayHeader() {
           <div className="font-mono text-xl font-semibold tabular-nums leading-none tracking-tight text-foreground">
             {format(now, "HH:mm")}
           </div>
-          <div className="mt-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+          <div className="mt-1 text-micro font-medium tabular-nums text-muted-foreground">
             {focusedSeconds > 0
               ? `${formatDurationCompact(focusedSeconds)} focused`
               : "nothing tracked yet"}
@@ -76,10 +82,12 @@ export function DayHeader() {
         </div>
       </div>
 
-      {/* Day line — 24h track. Tracked sessions paint category-colored
-          segments; a marker rides the present moment. Pure narration of data
-          the panes already own, so it needs no interaction. */}
-      <div aria-hidden="true" className="relative mt-3 h-1.5">
+      {/* Day line — a midnight-to-midnight track. Tracked sessions paint
+          category-colored segments; a marker rides the present moment. It is
+          pure narration of data the panes already own, so it needs no
+          interaction — but it does need to say what it is, hence the hour
+          scale below it and the spoken summary on the track itself. */}
+      <div role="img" aria-label={timelineLabel} className="relative mt-3 h-1.5">
         <div className="absolute inset-0 overflow-hidden rounded-full bg-muted/80 ring-1 ring-inset ring-border/50">
           {/* Elapsed-day wash, so the empty morning still reads as "spent" */}
           <div
@@ -112,6 +120,19 @@ export function DayHeader() {
           className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-primary shadow-sm"
           style={{ left: `${nowPct}%` }}
         />
+      </div>
+
+      {/* Hour scale. Without it the colored slivers are a mystery bar; with it
+          they read as "this is where the morning went". */}
+      <div
+        aria-hidden="true"
+        className="relative mt-1 h-3 text-micro font-medium text-subtle"
+      >
+        <span className="absolute left-0">12a</span>
+        <span className="absolute left-1/4 -translate-x-1/2">6a</span>
+        <span className="absolute left-1/2 -translate-x-1/2">Noon</span>
+        <span className="absolute left-3/4 -translate-x-1/2">6p</span>
+        <span className="absolute right-0">12a</span>
       </div>
     </header>
   );

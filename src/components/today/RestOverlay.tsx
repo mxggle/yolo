@@ -12,6 +12,7 @@ import { AmbientScene } from "../ambient/AmbientScene";
 import { getClockLayout } from "./clocks/registry";
 import { FocusButton } from "./FocusButton";
 import { RestClock } from "./RestClock";
+import { Tooltip } from "../ui/Tooltip";
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -160,21 +161,22 @@ function RestStage({ onMinimize, reduce }: { onMinimize: () => void; reduce: boo
       {/* ── Top bar — atmosphere + exit ── */}
       <div className="relative flex shrink-0 items-center justify-end gap-1 px-5 py-4">
         <AmbientControls align="end" triggerClassName="h-9 w-9 rounded-lg [&_svg]:h-5 [&_svg]:w-5" />
-        <button
-          type="button"
-          onClick={onMinimize}
-          aria-label="Minimize rest"
-          title="Minimize rest (Esc)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:shadow-ring"
-        >
-          <Minimize2 className="h-5 w-5" />
-        </button>
+        <Tooltip content="Minimize rest (Esc)" side="bottom">
+          <button
+            type="button"
+            onClick={onMinimize}
+            aria-label="Minimize rest"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors duration-fast hover:bg-surface-2 hover:text-foreground"
+          >
+            <Minimize2 className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
 
       {/* ── Center stage ── */}
       <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-8 px-6 pb-10">
         <div className="flex flex-col items-center text-center">
-          <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+          <span className="flex items-center gap-2 text-micro font-semibold uppercase tracking-[0.22em] text-muted-foreground">
             <Coffee className="h-3.5 w-3.5 text-[hsl(var(--focus-accent))]" />
             Resting
           </span>
@@ -184,7 +186,11 @@ function RestStage({ onMinimize, reduce }: { onMinimize: () => void; reduce: boo
             Circular faces get a vmin square; the typographic face gets the
             wide, content-height stage (see the zen overlay's hero clock). */}
         <div
-          className={clockLayout === "orb" ? "relative aspect-square" : "relative"}
+          className={
+            // `min-h-0`, as in focus zen: the orb gives height back rather than
+            // pushing the controls off a short screen.
+            clockLayout === "orb" ? "relative aspect-square min-h-0" : "relative"
+          }
           style={
             clockLayout === "orb"
               ? { width: "clamp(260px, 40vmin, 420px)", containerType: "inline-size" }
@@ -214,7 +220,7 @@ function RestStage({ onMinimize, reduce }: { onMinimize: () => void; reduce: boo
         </p>
 
         {/* Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <FocusButton
             type="button"
             variant="glass"
@@ -235,7 +241,9 @@ function RestStage({ onMinimize, reduce }: { onMinimize: () => void; reduce: boo
               onClick={() => void continueTask()}
             >
               <Play className="h-4 w-4 shrink-0" />
-              <span className="truncate">Continue: {interruptedTask.title}</span>
+              {/* `min-w-0`: the button is `whitespace-nowrap`, so without it a
+                  long title never shrank and simply ran out past the pill. */}
+              <span className="min-w-0 truncate">Continue: {interruptedTask.title}</span>
             </FocusButton>
           ) : (
             <FocusButton

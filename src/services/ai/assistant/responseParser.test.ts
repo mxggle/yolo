@@ -11,6 +11,14 @@ describe("parseToolCalls", () => {
     ]);
   });
 
+  it("preserves a Gemini thought signature in the JSON fallback", () => {
+    expect(
+      parseToolCalls(
+        '{"tool_calls":[{"name":"list_tasks","args":{"scope":"today"},"thoughtSignature":"sig-1"}]}'
+      )
+    ).toEqual([{ name: "list_tasks", args: { scope: "today" }, thoughtSignature: "sig-1" }]);
+  });
+
   it("tolerates code fences or prose around tool JSON", () => {
     const raw = "thinking...\n```json\n{\"tool_calls\":[{\"name\":\"search_tasks\",\"args\":{\"query\":\"report\"}}]}\n```";
     expect(parseToolCalls(raw)).toEqual([{ name: "search_tasks", args: { query: "report" } }]);

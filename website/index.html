@@ -1,39 +1,73 @@
 <!doctype html>
-<html lang="en" class="scroll-smooth">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#2563EB" />
-    <meta name="release" content="0.7.1" />
+    <meta name="theme-color" content="#05070f" />
+    <meta name="release" content="0.7.2" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
     <link rel="canonical" href="https://yolo.harrysui.me/" />
 
-    <title>Yolo — Make your time count</title>
+    <title>Yolo — An AI-native agent that makes your time count</title>
     <meta
       name="description"
-      content="Yolo is an AI-native desktop productivity app that turns your tasks into honest time records. Plan the day, run one focus, review the truth."
+      content="Yolo is an AI-native desktop agent for your time. It reads your real schedule, calls 19 tools against it, writes sandboxed programs for bulk work, and leaves behind an honest record of where the day actually went."
     />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Yolo — Make your time count" />
+    <meta property="og:title" content="Yolo — An AI-native agent that makes your time count" />
     <meta
       property="og:description"
-      content="Turn your tasks into honest time records. Plan the day, run one focus, review the truth — with a built-in AI assistant and an MCP server for your agents."
+      content="It reads your real schedule, calls tools against it, and stops at a card for anything it can't undo. What's left at the end of the day is the honest version."
     />
     <meta property="og:url" content="https://yolo.harrysui.me/" />
-    <meta property="og:image" content="https://yolo.harrysui.me/og.svg" />
+    <meta property="og:image" content="https://yolo.harrysui.me/og.png" />
+    <meta property="og:image:alt" content="Yolo — an agent that changes your day, and the record of where it went" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://yolo.harrysui.me/og.svg" />
+    <meta name="twitter:title" content="Yolo — An AI-native agent that makes your time count" />
+    <meta
+      name="twitter:description"
+      content="An AI-native desktop agent for your time: it changes your day, and keeps the record of where it actually went."
+    />
+    <meta name="twitter:image" content="https://yolo.harrysui.me/og.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <script>
+      // Apply the stored theme before paint so the page never flashes the wrong one.
+      (function () {
+        try {
+          var stored = localStorage.getItem("yolo-site-theme");
+          document.documentElement.classList.toggle("dark", stored !== "light");
+        } catch (e) {}
+      })();
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Yolo",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "macOS, Windows, Linux",
+        "description": "An AI-native desktop agent that plans, reschedules and records your day through a gated tool loop.",
+        "url": "https://yolo.harrysui.me/",
+        "downloadUrl": "https://github.com/mxggle/yolo/releases/latest",
+        "sameAs": "https://github.com/mxggle/yolo",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

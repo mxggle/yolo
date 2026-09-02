@@ -78,45 +78,49 @@ describe("write tools", () => {
     expect(res.ok).toBe(false);
   });
 
-  it("start_task starts the task and returns restore_task undo", async () => {
+  it("start_task is confirmation-gated and does not advertise partial undo", async () => {
     const t = task({ id: "t1", status: "paused" });
     const d = deps([t]);
     const res = await startTaskTool.execute({ task_id: "t1" }, d);
     expect(d.store.startTask).toHaveBeenCalledWith("t1");
-    if (res.ok) expect(res.undo).toEqual({ kind: "restore_task", taskId: "t1", before: expect.objectContaining({ status: "paused" }) });
+    expect(startTaskTool.confirmInAuto).toBe(true);
+    if (res.ok) expect(res.undo).toBeUndefined();
   });
 
-  it("pause_task pauses the running task and returns restore_task undo", async () => {
+  it("pause_task is confirmation-gated and does not advertise partial undo", async () => {
     const t = task({ id: "t1", status: "doing" });
     const d = deps([t]);
     const res = await pauseTaskTool.execute({}, d);
     expect(d.store.pauseActiveTask).toHaveBeenCalled();
-    if (res.ok) expect(res.undo).toEqual({ kind: "restore_task", taskId: "t1", before: expect.objectContaining({ status: "doing" }) });
+    expect(pauseTaskTool.confirmInAuto).toBe(true);
+    if (res.ok) expect(res.undo).toBeUndefined();
   });
 
-  it("complete_task completes the task and returns restore_task undo", async () => {
+  it("complete_task is confirmation-gated and does not advertise partial undo", async () => {
     const t = task({ id: "t1", status: "todo" });
     const d = deps([t]);
     const res = await completeTaskTool.execute({ task_id: "t1", note: "done" }, d);
     expect(d.store.completeTask).toHaveBeenCalledWith("t1", "done");
-    if (res.ok) expect(res.undo).toEqual({ kind: "restore_task", taskId: "t1", before: expect.objectContaining({ status: "todo" }) });
+    expect(completeTaskTool.confirmInAuto).toBe(true);
+    if (res.ok) expect(res.undo).toBeUndefined();
   });
 
-  it("move_to_backlog moves the task and returns restore_task undo", async () => {
+  it("move_to_backlog is confirmation-gated and does not advertise partial undo", async () => {
     const t = task({ id: "t1", due_date: "2026-06-23" });
     const d = deps([t]);
     const res = await moveToBacklogTool.execute({ task_id: "t1" }, d);
     expect(d.store.moveTaskToBacklog).toHaveBeenCalledWith("t1");
-    if (res.ok) expect(res.undo).toEqual({ kind: "restore_task", taskId: "t1", before: expect.objectContaining({ due_date: "2026-06-23" }) });
+    expect(moveToBacklogTool.confirmInAuto).toBe(true);
+    if (res.ok) expect(res.undo).toBeUndefined();
   });
 
-  it("drop_task drops the task and returns restore_task undo", async () => {
+  it("drop_task is destructive and does not advertise partial undo", async () => {
     const t = task({ id: "t1", status: "todo" });
     const d = deps([t]);
     const res = await dropTaskTool.execute({ task_id: "t1" }, d);
     expect(dropTaskTool.destructive).toBe(true);
     expect(d.store.dropTask).toHaveBeenCalledWith("t1");
-    if (res.ok) expect(res.undo).toEqual({ kind: "restore_task", taskId: "t1", before: expect.objectContaining({ status: "todo" }) });
+    if (res.ok) expect(res.undo).toBeUndefined();
   });
 
   it("returns an error for unknown task ids", async () => {

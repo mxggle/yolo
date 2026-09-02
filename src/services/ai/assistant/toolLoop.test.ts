@@ -388,6 +388,37 @@ describe("runToolLoop", () => {
     expect(res.toolCalls).toHaveLength(0);
   });
 
+  it("does not execute same-step writes when cancellation arrives during a parallel read", async () => {
+    const update = vi.fn(async () => ({ ok: true }));
+    const controller = new AbortController();
+    const list = toolByName("list_tasks")!;
+    const original = list.execute;
+    list.execute = vi.fn(async () => {
+      controller.abort();
+      return { ok: true as const, summary: "read complete", data: [] };
+    });
+    try {
+      const res = await runToolLoop(
+        {
+          system: "sys",
+          messages: [{ role: "user", content: "read, then shift" }],
+          level: "auto",
+          deps: depsWith({ updateTask: update }),
+          signal: controller.signal
+        },
+        {
+          generateChat: vi.fn(async () =>
+            '{"tool_calls":[{"name":"list_tasks","args":{"scope":"today"}},{"name":"update_task","args":{"task_id":"t1","planned_start_time":"09:30"}}]}'
+          )
+        }
+      );
+      expect(update).not.toHaveBeenCalled();
+      expect(res.terminationReason).toBe("aborted");
+    } finally {
+      list.execute = original;
+    }
+  });
+
   it("queues an auto-mode drop routed via update_task for confirmation instead of executing it", async () => {
     const update = vi.fn(async () => ({ ok: true }));
     const drop = vi.fn(async () => ({ ok: true }));
@@ -512,7 +543,12 @@ describe("runToolLoop", () => {
     const v2 = async (_s: unknown, input: import("../providers").ChatInput) => {
       inputs.push(input);
       return call++ === 0
-        ? { text: "Checking.", toolCalls: [{ name: "list_tasks", args: { scope: "today" }, id: "toolu_9" }] }
+        ? {
+            text: "Checking.",
+            toolCalls: [
+              { name: "list_tasks", args: { scope: "today" }, id: "toolu_9", thoughtSignature: "sig-loop" }
+            ]
+          }
         : { text: "Done.", toolCalls: [] };
     };
     await runToolLoop(
@@ -528,7 +564,9 @@ describe("runToolLoop", () => {
     expect(second).toHaveLength(3);
     expect(second[1].role).toBe("assistant");
     expect(second[1].content).toBe("Checking.");
-    expect(second[1].toolCalls).toEqual([{ id: "toolu_9", name: "list_tasks", args: { scope: "today" } }]);
+    expect(second[1].toolCalls).toEqual([
+      { id: "toolu_9", name: "list_tasks", args: { scope: "today" }, thoughtSignature: "sig-loop" }
+    ]);
     expect(second[2].role).toBe("user");
     expect(second[2].toolResults?.[0].id).toBe("toolu_9");
     expect(second[2].toolResults?.[0].content).toContain("list_tasks");

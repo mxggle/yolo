@@ -86,57 +86,6 @@ describe("uiStore sidebarCollapsed", () => {
   });
 });
 
-// ── New: today pane collapse ────────────────────────────────────────────────
-
-describe("uiStore todayPanes", () => {
-  const defaultPanes = { tasks: false, focus: false, log: false };
-
-  beforeEach(() => {
-    useUiStore.setState({ todayPanes: { ...defaultPanes } });
-  });
-
-  it("starts with all panes expanded", () => {
-    expect(useUiStore.getState().todayPanes).toEqual(defaultPanes);
-  });
-
-  it("toggleTodayPane collapses a specific pane", () => {
-    useUiStore.getState().toggleTodayPane("tasks");
-    expect(useUiStore.getState().todayPanes.tasks).toBe(true);
-    expect(useUiStore.getState().todayPanes.focus).toBe(false);
-    expect(useUiStore.getState().todayPanes.log).toBe(false);
-  });
-
-  it("toggleTodayPane expands a collapsed pane", () => {
-    useUiStore.setState({ todayPanes: { tasks: true, focus: false, log: false } });
-    useUiStore.getState().toggleTodayPane("tasks");
-    expect(useUiStore.getState().todayPanes.tasks).toBe(false);
-  });
-
-  it("toggleTodayPane is independent per pane", () => {
-    useUiStore.getState().toggleTodayPane("log");
-    useUiStore.getState().toggleTodayPane("focus");
-    const { tasks, focus, log } = useUiStore.getState().todayPanes;
-    expect(tasks).toBe(false);
-    expect(focus).toBe(true);
-    expect(log).toBe(true);
-  });
-
-  it("setTodayPaneCollapsed sets a specific value directly", () => {
-    useUiStore.getState().setTodayPaneCollapsed("tasks", true);
-    expect(useUiStore.getState().todayPanes.tasks).toBe(true);
-
-    useUiStore.getState().setTodayPaneCollapsed("tasks", false);
-    expect(useUiStore.getState().todayPanes.tasks).toBe(false);
-  });
-
-  it("immutable: toggleTodayPane returns a new todayPanes object", () => {
-    const before = useUiStore.getState().todayPanes;
-    useUiStore.getState().toggleTodayPane("log");
-    const after = useUiStore.getState().todayPanes;
-    expect(after).not.toBe(before);
-  });
-});
-
 // ── New: today summary expand/collapse ──────────────────────────────────────
 
 describe("uiStore todaySummaryExpanded", () => {
@@ -162,7 +111,7 @@ describe("assistant panel state", () => {
     useUiStore.getState().closeAssistant();
   });
 
-  it("toggles and sets assistant open (defaults closed)", () => {
+  it("toggles and sets the thread open (W1: unset defaults to open)", () => {
     expect(useUiStore.getState().assistantOpen).toBe(false);
     useUiStore.getState().toggleAssistant();
     expect(useUiStore.getState().assistantOpen).toBe(true);
@@ -224,5 +173,95 @@ describe("task highlight", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("canvas steering (W2)", () => {
+  const intent = {
+    route: "backlog" as const,
+    highlight: ["task-9"],
+    reason: "moved 1 task to the backlog"
+  };
+
+  beforeEach(() => {
+    useUiStore.setState({
+      viewIntent: null,
+      lastManualCanvasChangeAt: null,
+      requestedRoute: null,
+      shellPane: "thread",
+      highlightedTaskIds: [],
+      highlightedTaskId: null
+    });
+  });
+
+  it("does nothing at all for a null intent", () => {
+    useUiStore.getState().applyViewIntent(null);
+    expect(useUiStore.getState().viewIntent).toBeNull();
+    expect(useUiStore.getState().requestedRoute).toBeNull();
+  });
+
+  it("moves the canvas, brings it forward, and flashes the tasks", () => {
+    useUiStore.getState().applyViewIntent(intent);
+    const state = useUiStore.getState();
+    expect(state.requestedRoute).toBe("backlog");
+    expect(state.shellPane).toBe("canvas");
+    expect(state.highlightedTaskIds).toEqual(["task-9"]);
+    expect(state.viewIntent?.reason).toBe("moved 1 task to the backlog");
+  });
+
+  it("clears the marker after a couple of seconds, leaving the canvas where it went", () => {
+    vi.useFakeTimers();
+    try {
+      useUiStore.getState().applyViewIntent(intent);
+      expect(useUiStore.getState().viewIntent).not.toBeNull();
+      vi.advanceTimersByTime(2500);
+      expect(useUiStore.getState().viewIntent).toBeNull();
+      expect(useUiStore.getState().requestedRoute).toBe("backlog");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never takes the wheel within 60s of a hand-driven canvas change", () => {
+    useUiStore.getState().noteManualCanvasChange();
+    useUiStore.getState().applyViewIntent(intent);
+    expect(useUiStore.getState().viewIntent).toBeNull();
+    expect(useUiStore.getState().requestedRoute).toBeNull();
+    expect(useUiStore.getState().shellPane).toBe("thread");
+  });
+
+  it("steers again once the suppression window has passed", () => {
+    useUiStore.setState({ lastManualCanvasChangeAt: Date.now() - 61_000 });
+    useUiStore.getState().applyViewIntent(intent);
+    expect(useUiStore.getState().requestedRoute).toBe("backlog");
+  });
+
+  it("a hand-driven requestRoute suppresses the next steer, like sidebar nav", () => {
+    // Today's "My Day" button, the scheduled-debrief toast, the tray menu, and
+    // the assistant's "Open AI settings" links all navigate through
+    // requestRoute. An agent steer landing right after one of those must not
+    // yank the canvas off the page the user just asked for.
+    useUiStore.getState().requestRoute("my-day");
+    expect(useUiStore.getState().requestedRoute).toBe("my-day");
+    expect(useUiStore.getState().shellPane).toBe("canvas");
+
+    useUiStore.getState().applyViewIntent(intent);
+    expect(useUiStore.getState().viewIntent).toBeNull();
+    expect(useUiStore.getState().requestedRoute).toBe("my-day");
+  });
+
+  it("steers normally once the window after a requestRoute has passed", () => {
+    useUiStore.getState().requestRoute("my-day");
+    useUiStore.getState().clearRequestedRoute();
+    useUiStore.setState({ lastManualCanvasChangeAt: Date.now() - 61_000 });
+    useUiStore.getState().applyViewIntent(intent);
+    expect(useUiStore.getState().requestedRoute).toBe("backlog");
+  });
+
+  it("highlightTasks with no ids clears rather than lighting everything", () => {
+    useUiStore.getState().highlightTasks(["a", "b"]);
+    expect(useUiStore.getState().highlightedTaskIds).toEqual(["a", "b"]);
+    useUiStore.getState().highlightTasks([]);
+    expect(useUiStore.getState().highlightedTaskIds).toEqual([]);
   });
 });

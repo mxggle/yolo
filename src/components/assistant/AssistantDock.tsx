@@ -1,5 +1,6 @@
-import { Eraser, SquarePen, Sparkles, X } from "lucide-react";
+import { PanelLeftClose, Eraser, SquarePen, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSingleColumn } from "../../hooks/useShellLayout";
 import { PROVIDER_LABELS, resolveModel } from "../../services/ai/providers";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
@@ -15,13 +16,23 @@ import { BriefingBanner } from "./BriefingBanner";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SessionHistoryMenu } from "./SessionHistoryMenu";
+import { Tooltip } from "../ui/Tooltip";
 
 /**
- * The assistant as a docked, non-modal rail. It lives inside the app layout
- * (rendered via AppShell's `rightRail`), so opening it reflows the task list
- * beside it rather than covering it. The left edge is a drag handle for resize.
+ * The **Thread** — the conversation, as a first-class column of the shell
+ * (AppShell renders it as a peer of the Canvas, not as a rail bolted onto it).
+ *
+ * Two shapes, one component:
+ *  - *docked* (two-column window): a fixed, user-resizable width, with the drag
+ *    handle on its **right** edge — the edge it shares with the canvas.
+ *  - *full* (single-column window): the whole content area. No handle and no
+ *    collapse control, because the shell's Thread/Canvas switcher owns
+ *    visibility there.
+ *
+ * It never floats and never covers the canvas in either shape.
  */
 export function AssistantDock() {
+  const singleColumn = useSingleColumn();
   const open = useUiStore((s) => s.assistantOpen);
   const close = useUiStore((s) => s.closeAssistant);
   const width = useUiStore((s) => s.assistantWidth);
@@ -38,10 +49,15 @@ export function AssistantDock() {
   const provider = PROVIDER_LABELS[settings.aiProvider];
   const model = resolveModel(settings);
 
+  // In one column the thread is only mounted when it is the visible pane, so
+  // the collapse state does not apply to it.
+  const expanded = singleColumn || open;
+
   const [dragging, setDragging] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Clearing is irreversible and the button sits one slot away from Close —
+  // Clearing is irreversible and the button sits one slot away from Collapse —
   // a misclick must not destroy the conversation.
   const confirmClear = useCallback(() => {
     void (async () => {
@@ -58,19 +74,21 @@ export function AssistantDock() {
     })();
   }, [clear, confirm]);
 
-  // Keep the collapsed rail out of the tab order / off the pointer, without
-  // unmounting it (preserves chat state + the width transition on both sides).
+  // Keep the collapsed column out of the tab order / off the pointer, without
+  // unmounting it (preserves chat scroll state + the width transition).
   useEffect(() => {
-    contentRef.current?.toggleAttribute("inert", !open);
-  }, [open]);
+    contentRef.current?.toggleAttribute("inert", !expanded);
+  }, [expanded]);
 
-  // Drag the left edge to resize. The rail is right-anchored, so the target
-  // width is the distance from the cursor to the right edge of the window.
+  // Drag the right edge to resize. The column is left-anchored (it sits between
+  // the sidebar and the canvas), so the target width is the distance from its
+  // own left edge to the cursor.
   const startResize = useCallback(
     (event: React.MouseEvent) => {
       event.preventDefault();
+      const left = asideRef.current?.getBoundingClientRect().left ?? 0;
       setDragging(true);
-      const onMove = (e: MouseEvent) => setWidth(window.innerWidth - e.clientX);
+      const onMove = (e: MouseEvent) => setWidth(e.clientX - left);
       const onUp = () => {
         setDragging(false);
         document.body.style.removeProperty("cursor");
@@ -88,73 +106,97 @@ export function AssistantDock() {
 
   return (
     <aside
+      ref={asideRef}
       aria-label={name}
-      aria-hidden={!open}
-      style={{ width: open ? width : 0 }}
+      aria-hidden={!expanded}
+      style={singleColumn ? undefined : { width: open ? width : 0 }}
       className={cn(
-        "relative z-10 flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-background",
-        !open && "pointer-events-none border-l-0",
-        !dragging && "motion-safe:transition-[width] motion-safe:duration-normal"
+        "relative z-10 flex flex-col overflow-hidden border-border bg-background",
+        // max-w-[55%] is the Canvas column's guarantee. The stored width is
+        // clamped only against [MIN, MAX], so a thread dragged to 640 in a
+        // 1101px window (just above SINGLE_COLUMN_MAX) left the canvas 236px —
+        // narrower than any page can render. The cap is a percentage of the
+        // post-sidebar area, so it tracks window *and* sidebar changes with no
+        // resize listener, and it never fights ASSISTANT_MIN_WIDTH: at the
+        // narrowest two-column window 55% is still ~482px.
+        singleColumn ? "min-h-0 w-full flex-1" : "h-full max-w-[55%] shrink-0 border-r",
+        !expanded && "pointer-events-none border-r-0",
+        !singleColumn &&
+          !dragging &&
+          "motion-safe:transition-[width] motion-safe:duration-normal"
       )}
     >
       {/* Resize handle — a wide invisible hit area over a thin accent rule.
           Keyboard-operable too: arrows nudge, Enter/double-click resets. */}
-      {open ? (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize assistant"
-          aria-valuemin={ASSISTANT_MIN_WIDTH}
-          aria-valuemax={ASSISTANT_MAX_WIDTH}
-          aria-valuenow={width}
-          tabIndex={0}
-          title="Drag to resize · double-click to reset"
-          onMouseDown={startResize}
-          onDoubleClick={() => setWidth(ASSISTANT_DEFAULT_WIDTH)}
-          onKeyDown={(event) => {
-            // The rail is right-anchored: moving the handle left widens it.
-            if (event.key === "ArrowLeft") {
-              event.preventDefault();
-              setWidth(width + 24);
-            } else if (event.key === "ArrowRight") {
-              event.preventDefault();
-              setWidth(width - 24);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              setWidth(ASSISTANT_DEFAULT_WIDTH);
-            }
-          }}
-          className="group absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize outline-none"
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "absolute inset-y-0 left-0 w-px transition-colors",
-              dragging
-                ? "bg-primary"
-                : "bg-transparent group-hover:bg-primary/60 group-focus-visible:bg-primary"
-            )}
-          />
-        </div>
+      {!singleColumn && open ? (
+        <Tooltip content="Drag to resize · double-click to reset" side="right">
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize conversation"
+            aria-valuemin={ASSISTANT_MIN_WIDTH}
+            aria-valuemax={ASSISTANT_MAX_WIDTH}
+            aria-valuenow={width}
+            tabIndex={0}
+            onMouseDown={startResize}
+            onDoubleClick={() => setWidth(ASSISTANT_DEFAULT_WIDTH)}
+            onKeyDown={(event) => {
+              // The column is left-anchored: moving the handle right widens it.
+              if (event.key === "ArrowRight") {
+                event.preventDefault();
+                setWidth(width + 24);
+              } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                setWidth(width - 24);
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                setWidth(ASSISTANT_DEFAULT_WIDTH);
+              }
+            }}
+            className="group absolute inset-y-0 right-0 z-20 w-1.5 cursor-col-resize outline-none"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute inset-y-0 right-0 w-px transition-colors",
+                dragging
+                  ? "bg-primary"
+                  : "bg-transparent group-hover:bg-primary/60 group-focus-visible:bg-primary"
+              )}
+            />
+          </div>
+        </Tooltip>
       ) : null}
 
-      {/* Fixed-width content so it doesn't squish while the rail animates open. */}
-      <div ref={contentRef} style={{ width }} className="flex h-full min-h-0 flex-col">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+      {/* Fixed-width content so it doesn't squish while the column animates. */}
+      <div
+        ref={contentRef}
+        style={singleColumn ? undefined : { width }}
+        className={cn("flex h-full min-h-0 flex-col", singleColumn && "w-full")}
+      >
+        {/* No drag strip of its own any more: the shell's Now bar is the one
+            top band for every column, and it carries the drag region. A second
+            44px strip here just pushed the conversation down. */}
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
           <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
-            <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Sparkles className="h-3.5 w-3.5" />
+            <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-soft-foreground">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span
                 aria-hidden="true"
                 className={cn(
                   "absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background",
-                  active ? "animate-pulse bg-primary" : "bg-muted-foreground"
+                  active
+                    ? "bg-primary motion-safe:animate-pulse"
+                    : "bg-muted-foreground"
                 )}
               />
             </span>
             <span className="flex min-w-0 flex-col leading-tight">
               <span className="truncate">{name}</span>
-              <span className="truncate text-[11px] font-normal text-muted-foreground">
+              <span
+                className="truncate text-[11px] font-normal text-muted-foreground"
+                title={`${model} · ${provider}`}
+              >
                 {model} · {provider}
               </span>
             </span>
@@ -170,9 +212,26 @@ export function AssistantDock() {
             />
             <SessionHistoryMenu />
             {hasMessages ? (
-              <IconButton icon={Eraser} label="Clear conversation" variant="ghost" size="sm" onClick={confirmClear} />
+              <IconButton
+                icon={Eraser}
+                label="Clear conversation"
+                variant="ghost"
+                size="sm"
+                onClick={confirmClear}
+              />
             ) : null}
-            <IconButton icon={X} label="Close assistant" variant="ghost" size="sm" onClick={close} />
+            {/* Collapse, not close: the agent has no "open" state any more, it
+                just gives the canvas the whole width for a while. Cmd/Ctrl+J
+                brings it back and puts the caret in the composer. */}
+            {!singleColumn ? (
+              <IconButton
+                icon={PanelLeftClose}
+                label="Collapse conversation"
+                variant="ghost"
+                size="sm"
+                onClick={close}
+              />
+            ) : null}
           </div>
         </div>
         <BriefingBanner />

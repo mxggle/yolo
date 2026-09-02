@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check, Coffee, Maximize2, Pause, RotateCcw, Timer } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, Coffee, Maximize2, Pause, Play, RotateCcw, Timer } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRestStore } from "../../stores/restStore";
 import { useTaskStore } from "../../stores/taskStore";
 import { getLiveTaskSeconds, useTimerStore } from "../../stores/timerStore";
@@ -11,20 +11,36 @@ import {
   settle
 } from "../../utils/motion";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { toDateKey } from "../../utils/date";
+import { partitionTodayTasks } from "../../utils/taskGrouping";
 import { focusAccentStyle } from "../ambient/accent";
 import { AmbientControls } from "../ambient/AmbientControls";
 import { AmbientScene } from "../ambient/AmbientScene";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { CategoryDot } from "../ui/CategoryDot";
-import { EmptyState } from "../ui/EmptyState";
+import { Tooltip } from "../ui/Tooltip";
 import { getClockLayout } from "./clocks/registry";
 import { FocusButton } from "./FocusButton";
 import { FocusCelebration } from "./FocusCelebration";
 import { FocusClock } from "./FocusClock";
 import { StopSessionDialog } from "./StopSessionDialog";
 
-export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
+export function CurrentFocus({
+  onExpand,
+  celebrate = true
+}: {
+  onExpand?: () => void;
+  /**
+   * Whether this surface plays the end-of-session payoff.
+   *
+   * The shell's `NowBar` also watches a session end, and plays the celebration
+   * full-screen because a 44px bar has no stage to put it on. Exactly one of
+   * them may own that moment — two would overlap — so Today, which mounts this
+   * stage *beside* the bar, hands the payoff to the bar and opts out here.
+   */
+  celebrate?: boolean;
+} = {}) {
   const focusedTask = useTaskStore((state) => state.focusedTask);
   const activeEntry = useTaskStore((state) => state.activeEntry);
   const categories = useTaskStore((state) => state.categories);
@@ -95,28 +111,9 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
 
   if (!focusedTask && !celebration) {
     return (
-      <div className="h-full p-4">
-      <EmptyState
-        icon={Timer}
-        title="Nothing running — your time's just ticking."
-        hint="Pick a task from the Tasks pane and make the next block count."
-        className="h-full min-h-[400px]"
-        dashed
-        action={
-          restEnabled ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void startRest()}
-            >
-              <Coffee className="h-4 w-4" />
-              Take a break
-            </Button>
-          ) : undefined
-        }
+      <IdleStage
+        onStartRest={restEnabled ? () => void startRest() : undefined}
       />
-      </div>
     );
   }
 
@@ -129,8 +126,12 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
   return (
     // Frameless: the Today Focus pane supplies the card chrome, so the stage
     // and its ambient scene run edge-to-edge inside it.
+    // The floor is the stage's own content (title band + orb + control shelf),
+    // and it has to stay under the shortest row the canvas can hand us — at the
+    // window's 640px minimum height that row is ~434px, and anything taller was
+    // clipped by this card's `overflow-hidden`, taking Pause/Done with it.
     <div
-      className="relative flex h-full min-h-[460px] flex-col overflow-hidden"
+      className="relative flex h-full min-h-[420px] flex-col overflow-hidden"
       style={focusAccentStyle(sceneId)}
     >
       {focusedTask ? (
@@ -158,21 +159,22 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
             />
           </span>
           {/* Status, not a title — the pane header already says "Focus". */}
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-micro font-semibold uppercase text-muted-foreground">
             {isRunning ? "In session" : "Paused"}
           </span>
           <div className="ml-auto -my-1 -mr-1.5 flex items-center gap-0.5">
             <AmbientControls align="end" />
             {onExpand ? (
-              <button
-                type="button"
-                onClick={onExpand}
-                aria-label="Expand focus to full screen"
-                title="Full-screen focus"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:shadow-ring"
-              >
-                <Maximize2 className="h-4 w-4" />
-              </button>
+              <Tooltip content="Full-screen focus" side="top">
+                <button
+                  type="button"
+                  onClick={onExpand}
+                  aria-label="Expand focus to full screen"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-fast hover:bg-surface-2 hover:text-foreground"
+                >
+                  <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : null}
           </div>
         </div>
@@ -237,9 +239,13 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
         </div>
 
         {/* ── Focus clock: circular faces get a square orb; the typographic
-            face gets the pane's width so its digits can lead. ── */}
+            face gets the pane's width so its digits can lead. `max-h-full` is
+            what keeps the orb honest on a short stage: the face is a 0–100
+            viewBox, so a flattened box draws a smaller circle, while without
+            the cap the square kept its width and had its top and bottom arcs
+            sliced off by the stage's `overflow-hidden`. ── */}
         <div
-          className={clockLayout === "orb" ? "relative aspect-square" : "relative"}
+          className={clockLayout === "orb" ? "relative aspect-square max-h-full" : "relative"}
           style={
             clockLayout === "orb"
               ? { width: "clamp(184px, 64%, 256px)", containerType: "inline-size" }
@@ -266,9 +272,12 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
         {/* Commit whisper — fades in and out, never holds layout */}
         <AnimatePresence>
           {commit ? (
+            /* Italic 12px muted over a lit ambient scene disappeared —
+               especially in dark mode. Its own quiet chip guarantees it reads
+               against rain, fire, or nothing at all. */
             <motion.p
               key={commit.id}
-              className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-xs italic text-muted-foreground"
+              className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-[hsl(var(--surface)/0.82)] px-3 py-1 text-sm text-foreground/80 shadow-xs ring-1 ring-inset ring-border/60 backdrop-blur-sm"
               initial={{ opacity: 0, y: reduce ? 0 : 6 }}
               animate={{ opacity: [0, 1, 1, 0], y: 0 }}
               transition={{
@@ -285,59 +294,57 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
         </AnimatePresence>
       </div>
 
-      {/* Controls — a frosted shelf that blends down out of the stage rather than
-          a hard opaque footer, so the scene's glow carries through. Collapses to
-          icon-only on narrow panes (see .focus-controls in styles.css) so labels
-          never truncate to "P… / St… / D…". */}
-      <div className="focus-controls flex items-center gap-2.5 border-t border-[hsl(var(--focus-accent)/0.12)] bg-gradient-to-t from-[hsl(var(--surface)/0.9)] via-[hsl(var(--surface)/0.55)] to-transparent px-3.5 py-3.5 backdrop-blur-sm">
+      {/* Controls — a frosted shelf that blends down out of the stage rather
+          than a hard opaque footer, so the scene's glow carries through.
+          Composition: one square utility, then two equal pills. `basis-0`
+          makes Pause and Done exactly the same width whatever their labels
+          say, which is what the old three-different-widths row lacked. */}
+      <div className="focus-controls flex items-center gap-2 border-t border-[hsl(var(--focus-accent)/0.12)] bg-gradient-to-t from-[hsl(var(--surface)/0.9)] via-[hsl(var(--surface)/0.55)] to-transparent px-3.5 py-3.5 backdrop-blur-sm">
+        {restEnabled ? (
+          // Leads the row as a utility rather than splitting the primary pair.
+          <Tooltip content="Take a break" side="top">
+            <FocusButton
+              type="button"
+              variant="glass"
+              className="h-10 w-10 shrink-0 px-0"
+              aria-label="Take a break"
+              onClick={() => void startRest()}
+            >
+              <Coffee className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </FocusButton>
+          </Tooltip>
+        ) : null}
         {isRunning ? (
           <FocusButton
             type="button"
             variant="glass"
-            className="min-w-0 flex-1 px-3"
+            className="min-w-0 flex-1 basis-0 px-3"
             aria-label="Pause"
-            title="Pause"
             onClick={() => void pauseActiveTask()}
           >
-            <Pause className="h-4 w-4 shrink-0" />
+            <Pause className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="focus-control-label truncate">Pause</span>
           </FocusButton>
         ) : (
           <FocusButton
             type="button"
             variant="accent"
-            className="min-w-0 flex-1 px-3"
+            className="min-w-0 flex-1 basis-0 px-3"
             aria-label="Resume"
-            title="Resume"
             onClick={() => void resumeTask(focusedTask.id)}
           >
-            <RotateCcw className="h-4 w-4 shrink-0" />
+            <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="focus-control-label truncate">Resume</span>
           </FocusButton>
         )}
-        {restEnabled ? (
-          // Icon-only on purpose: Pause/Resume and Done are the primary pair;
-          // a break is the quieter "step away" between them.
-          <FocusButton
-            type="button"
-            variant="glass"
-            className="w-10 shrink-0 px-0"
-            aria-label="Take a break"
-            title="Take a break"
-            onClick={() => void startRest()}
-          >
-            <Coffee className="h-4 w-4 shrink-0" />
-          </FocusButton>
-        ) : null}
         <FocusButton
           type="button"
           variant={isRunning ? "accent" : "glass"}
-          className="min-w-0 flex-1 px-3"
+          className="min-w-0 flex-1 basis-0 px-3"
           aria-label="Done"
-          title="Done"
           onClick={() => setStopOpen(true)}
         >
-          <Check className="h-4 w-4 shrink-0" />
+          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="focus-control-label truncate">Done</span>
         </FocusButton>
       </div>
@@ -354,10 +361,93 @@ export function CurrentFocus({ onExpand }: { onExpand?: () => void } = {}) {
         onOpenChange={setStopOpen}
         getElapsedSeconds={() => elapsedRef.current}
         onDone={(seconds) => {
-          setCelebration({ seconds });
+          if (celebrate) setCelebration({ seconds });
           maybeAutoRestAfter(seconds);
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * The Focus pane with nothing running.
+ *
+ * This slot is the largest single surface on the page, and a small centered
+ * "nothing here" left it dead. The product's whole claim is "plan the day, run
+ * one focus" — so the idle stage *is* the runway: today's next few tasks, each
+ * one click from becoming the running session.
+ */
+function IdleStage({ onStartRest }: { onStartRest?: () => void }) {
+  const tasks = useTaskStore((state) => state.tasks);
+  const categories = useTaskStore((state) => state.categories);
+  const startTask = useTaskStore((state) => state.startTask);
+
+  const upNext = useMemo(() => {
+    const { overdue, today } = partitionTodayTasks(tasks, toDateKey());
+    return [...overdue, ...today]
+      .filter((task) => task.status !== "done" && task.status !== "dropped")
+      .slice(0, 3);
+  }, [tasks]);
+
+  return (
+    <div className="flex h-full min-h-[420px] flex-col items-center justify-center gap-6 px-6 py-8">
+      <div className="flex flex-col items-center gap-2 text-center">
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-soft text-primary-soft-foreground ring-1 ring-inset ring-primary/15">
+          <Timer className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <h2 className="mt-1 text-lg font-semibold tracking-tight text-foreground">
+          Nothing running
+        </h2>
+        <p className="max-w-[32ch] text-sm leading-relaxed text-muted-foreground">
+          {upNext.length > 0
+            ? "Pick one thing and give it a real block of time."
+            : "Add a task to the left, then start it here."}
+        </p>
+      </div>
+
+      {upNext.length > 0 ? (
+        <div className="w-full max-w-sm">
+          <div className="mb-2 text-micro font-semibold uppercase text-muted-foreground">
+            Up next
+          </div>
+          <ul className="grid gap-1.5">
+            {upNext.map((task) => {
+              const category = categories.find((item) => item.id === task.category_id);
+              return (
+                <li key={task.id}>
+                  <button
+                    type="button"
+                    onClick={() => void startTask(task.id)}
+                    aria-label={`Start ${task.title}`}
+                    className="group flex w-full items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2 text-left outline-none transition-colors duration-fast hover:border-border-strong hover:bg-surface-2"
+                  >
+                    <CategoryDot color={category?.color} />
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                      {task.title}
+                    </span>
+                    {task.estimated_minutes ? (
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {task.estimated_minutes}m
+                      </span>
+                    ) : null}
+                    <Play
+                      className="h-3.5 w-3.5 shrink-0 text-subtle transition-colors duration-fast group-hover:text-primary"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {onStartRest ? (
+        <Button type="button" variant="ghost" size="sm" onClick={onStartRest}>
+          <Coffee className="h-3.5 w-3.5" aria-hidden="true" />
+          Take a break
+        </Button>
+      ) : null}
     </div>
   );
 }

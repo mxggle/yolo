@@ -123,9 +123,15 @@ describe("runProgram — macrotask-resolved host tool (real I/O)", () => {
 
 describe("runProgram — hung host tool", () => {
   it("returns a timeout error instead of hanging forever", async () => {
+    let hostObservedAbort = false;
     const hungTool: HostTool = {
       name: "hang",
-      execute: () => new Promise(() => {}) // never resolves
+      execute: (_args, signal) => new Promise((resolve) => {
+        signal?.addEventListener("abort", () => {
+          hostObservedAbort = true;
+          resolve(null);
+        }, { once: true });
+      })
     };
     const result = await runProgram(`await hang(); return "never";`, {
       tools: [hungTool],
@@ -133,6 +139,7 @@ describe("runProgram — hung host tool", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/timeout|interrupt/i);
+    expect(hostObservedAbort).toBe(true);
   }, 5000);
 });
 
@@ -162,6 +169,35 @@ describe("runProgram — pre-aborted signal", () => {
     expect(result.ok).toBe(false);
     expect(result.calls).toHaveLength(0);
     expect(count()).toBe(0);
+  });
+});
+
+describe("runProgram — resource limits", () => {
+  it("rejects oversized source before creating a VM", async () => {
+    const result = await runProgram("return 1;", { tools: [], maxCodeBytes: 4 });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("program too large");
+  });
+
+  it("rejects oversized host results", async () => {
+    const result = await runProgram("return await huge({});", {
+      tools: [{ name: "huge", execute: async () => "x".repeat(200) }],
+      maxOutputBytes: 64,
+      timeoutMs: 3000
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("tool result too large");
+    expect(result.partialEffects).toBe(true);
+  });
+
+  it("keeps multi-byte logs within the byte budget", async () => {
+    const result = await runProgram('log("界".repeat(100)); return "ok";', {
+      tools: [],
+      maxOutputBytes: 32,
+      timeoutMs: 3000
+    });
+    expect(result.ok).toBe(true);
+    expect(new TextEncoder().encode(result.logs.join("")).byteLength).toBeLessThanOrEqual(32);
   });
 });
 

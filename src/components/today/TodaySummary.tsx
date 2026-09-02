@@ -66,13 +66,20 @@ export function TodaySummary() {
           >
             <Target className="h-4 w-4" />
           </span>
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="text-micro font-semibold uppercase text-muted-foreground">
             Today
           </span>
 
           {targetSeconds > 0 ? (
             <>
-              <div className="ml-1 h-2 flex-1 overflow-hidden rounded-full bg-muted/80 ring-1 ring-inset ring-border/40">
+              <div
+                role="progressbar"
+                aria-label="Daily focus target"
+                aria-valuenow={targetProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="ml-1 h-2 flex-1 overflow-hidden rounded-full bg-muted/80 ring-1 ring-inset ring-border/40"
+              >
                 <motion.div
                   className={cn(
                     "h-full rounded-full",
@@ -168,7 +175,7 @@ export function TodaySummary() {
               {/* Category breakdown — each row carries a proportion bar */}
               {stats.categoryStats.length > 0 ? (
                 <div className="mt-4 border-t border-border pt-4">
-                  <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <div className="mb-2.5 text-micro font-semibold uppercase text-muted-foreground">
                     By category
                   </div>
                   <CategoryBreakdown categories={stats.categoryStats} />
@@ -279,8 +286,8 @@ function Metric({
   tone?: Tone;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface-2/60 p-2.5 ring-1 ring-inset ring-border/50">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <div className="rounded-lg border border-border bg-surface-2/60 p-2.5">
+      <div className="text-micro font-medium uppercase text-muted-foreground">
         {label}
       </div>
       <div className={cn("mt-1 text-base font-semibold tabular-nums", toneClass[tone])}>

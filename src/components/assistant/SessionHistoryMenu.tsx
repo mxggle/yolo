@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "../../utils/cn";
 import { IconButton } from "../ui/IconButton";
 import { useAssistantStore } from "../../stores/assistantStore";
+import { useUiStore } from "../../stores/uiStore";
 
 /** Compact "2h ago" / "3d ago" relative time for the session list. */
 function relativeTime(iso: string): string {
@@ -35,6 +36,7 @@ export function SessionHistoryMenu() {
   const renameSession = useAssistantStore((s) => s.renameSession);
   const deleteSession = useAssistantStore((s) => s.deleteSession);
   const newSession = useAssistantStore((s) => s.newSession);
+  const confirm = useUiStore((s) => s.confirm);
 
   // Refresh the list each time the menu opens so timestamps/order are current.
   useEffect(() => {
@@ -69,11 +71,11 @@ export function SessionHistoryMenu() {
           side="bottom"
           sideOffset={6}
           className={cn(
-            "z-50 flex max-h-[60vh] w-[280px] flex-col rounded-xl border border-border bg-surface p-1.5 shadow-pop",
+            "z-50 flex max-h-[60vh] w-[280px] flex-col rounded-lg border border-border bg-surface p-1 shadow-pop dark:ring-1 dark:ring-inset dark:ring-white/[0.05]",
             "data-[state=open]:animate-scale-in data-[side=bottom]:origin-top"
           )}
         >
-          <p className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="px-2.5 py-1.5 text-micro font-semibold uppercase text-muted-foreground">
             Recent
           </p>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -88,7 +90,7 @@ export function SessionHistoryMenu() {
                   <div
                     key={session.id}
                     className={cn(
-                      "group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm",
+                      "group flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm",
                       isActive ? "bg-muted" : "hover:bg-muted"
                     )}
                   >
@@ -110,7 +112,7 @@ export function SessionHistoryMenu() {
                             setEditingId(null);
                           }
                         }}
-                        className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm outline-none focus-visible:shadow-ring"
+                        className="min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 py-0.5 text-sm outline-none focus:border-ring"
                       />
                     ) : (
                       <button
@@ -120,7 +122,7 @@ export function SessionHistoryMenu() {
                           setOpen(false);
                         }}
                         onDoubleClick={() => beginRename(session.id, session.title)}
-                        className="flex min-w-0 flex-1 flex-col items-start text-left"
+                        className="flex min-w-0 flex-1 flex-col items-start rounded-sm text-left outline-none"
                       >
                         <span className="w-full truncate text-foreground">{title}</span>
                         <span className="text-[11px] text-muted-foreground">
@@ -129,20 +131,40 @@ export function SessionHistoryMenu() {
                       </button>
                     )}
                     {!isEditing ? (
-                      <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-fast focus-within:opacity-100 group-hover:opacity-100">
                         <IconButton
                           icon={Pencil}
                           label="Rename conversation"
                           variant="ghost"
-                          size="sm"
+                          size="xs"
+                          // No bubble inside a dense menu: it would land on the
+                          // conversation above the one being pointed at.
+                          tooltip={false}
                           onClick={() => beginRename(session.id, session.title)}
                         />
                         <IconButton
                           icon={Trash2}
                           label="Delete conversation"
                           variant="ghost"
-                          size="sm"
-                          onClick={() => void deleteSession(session.id)}
+                          size="xs"
+                          tooltip={false}
+                          onClick={() => {
+                            // A whole conversation, gone on one click of a
+                            // 20px button that only appears on hover — ask
+                            // first, and close the menu so the question isn't
+                            // posed from behind it.
+                            const { id } = session;
+                            setOpen(false);
+                            void (async () => {
+                              const confirmed = await confirm({
+                                title: "Delete conversation",
+                                message: `Delete “${title}”? This can't be undone.`,
+                                confirmLabel: "Delete",
+                                danger: true
+                              });
+                              if (confirmed) await deleteSession(id);
+                            })();
+                          }}
                         />
                       </span>
                     ) : null}
@@ -158,9 +180,9 @@ export function SessionHistoryMenu() {
                 newSession();
                 setOpen(false);
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground outline-none transition-colors duration-fast hover:bg-muted"
+              className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-foreground outline-none transition-colors duration-fast hover:bg-muted"
             >
-              <Plus className="h-4 w-4 shrink-0" />
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="flex-1 text-left">New chat</span>
             </button>
           </div>

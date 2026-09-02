@@ -32,6 +32,14 @@ async function resolveRoot(): Promise<React.ReactElement> {
 }
 
 void (async () => {
+  // Dev-only: without a native shell there is no SQLite and no Tauri commands,
+  // so the app cannot boot in a plain browser. This shim supplies both, which
+  // is what makes `yarn dev` usable for building and reviewing the UI.
+  if (import.meta.env.DEV && !isTauriRuntime()) {
+    const { installBrowserRuntime } = await import("./dev/browserRuntime");
+    await installBrowserRuntime();
+  }
+
   const root = await resolveRoot();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>{root}</React.StrictMode>

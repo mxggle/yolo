@@ -13,6 +13,7 @@ vi.mock("../services/ai/assistant/assistantRunner", () => ({
 const { messageRepo } = vi.hoisted(() => ({
   messageRepo: {
     append: vi.fn((_message: ChatMessage, _sessionId: string | null): Promise<void> => Promise.resolve()),
+    updateToolCalls: vi.fn((_id: string, _calls: ToolCallRecord[]): Promise<void> => Promise.resolve()),
     getRecent: vi.fn((_limit: number): Promise<ChatMessage[]> => Promise.resolve([])),
     getBySession: vi.fn((_sessionId: string, _limit: number): Promise<ChatMessage[]> => Promise.resolve([])),
     clearSession: vi.fn((_sessionId: string): Promise<void> => Promise.resolve()),
@@ -88,7 +89,8 @@ vi.mock("./taskStore", () => ({ useTaskStore: { getState: () => taskState } }));
 const uiState = {
   addToast: vi.fn(),
   confirm: vi.fn().mockResolvedValue(true),
-  highlightTask: vi.fn()
+  highlightTask: vi.fn(),
+  applyViewIntent: vi.fn()
 };
 vi.mock("./uiStore", () => ({ useUiStore: { getState: () => uiState } }));
 
@@ -237,6 +239,46 @@ describe("assistantStore.send", () => {
     expect(messages[1].toolCalls?.[0]).toMatchObject({ name: "create_task", status: "executed" });
     expect(taskState.refresh).toHaveBeenCalled();
     expect(useAssistantStore.getState().status).toBe("idle");
+  });
+
+  it("hands the derived view intent to the shell once the turn settles (W2)", async () => {
+    runAssistantToolTurn.mockResolvedValue({
+      reply: "Moved it",
+      toolCalls: [
+        {
+          id: "tc1",
+          name: "move_to_backlog",
+          args: { task_id: "task-1" },
+          category: "write",
+          destructive: false,
+          summary: "Moved X to backlog",
+          status: "executed"
+        }
+      ]
+    });
+    await useAssistantStore.getState().send("park that one");
+    expect(uiState.applyViewIntent).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "backlog", reason: "moved 1 task to the backlog" })
+    );
+  });
+
+  it("steers nowhere when the turn only read things (null is applied, not skipped)", async () => {
+    runAssistantToolTurn.mockResolvedValue({
+      reply: "Here's what you have",
+      toolCalls: [
+        {
+          id: "tc1",
+          name: "list_tasks",
+          args: {},
+          category: "read",
+          destructive: false,
+          summary: "Listed tasks",
+          status: "executed"
+        }
+      ]
+    });
+    await useAssistantStore.getState().send("what's on?");
+    expect(uiState.applyViewIntent).toHaveBeenCalledWith(null);
   });
 
   it("records an error when the runner throws", async () => {
@@ -1052,6 +1094,31 @@ describe("assistantStore memory review scheduling (AI-MEM)", () => {
     await flush();
 
     expect(reviewMock.runMemoryReview).not.toHaveBeenCalled();
+  });
+
+  it("AI-MEM-01: does not inject existing memory when memory is disabled", async () => {
+    settingsState.assistantMemoryEnabled = false;
+    useAssistantStore.setState({
+      memories: [
+        {
+          id: "mem-1",
+          kind: "preference",
+          text: "Always work at night",
+          pinned: true,
+          status: "active",
+          sourceMessageId: null,
+          useCount: 0,
+          lastUsedAt: null,
+          createdAt: "2026-06-01T00:00:00Z",
+          updatedAt: "2026-06-01T00:00:00Z"
+        }
+      ]
+    });
+    runAssistantToolTurn.mockResolvedValue({ reply: "Ready.", toolCalls: [] });
+    await useAssistantStore.getState().send("plan today");
+    const runnerInput = runAssistantToolTurn.mock.calls[0]?.[0];
+    expect(runnerInput.snapshot.learnedMemories).toEqual([]);
+    expect(memoryRepo.getActive).not.toHaveBeenCalled();
   });
 
   it("AI-MEM-10: reuses the assistant model when the memory model is empty", async () => {

@@ -78,14 +78,21 @@ const config: Config = {
           "sans-serif"
         ]
       },
+      // A real scale, not a set of one-offs. `micro` is the uppercase section
+      // label used across every page; `display` is reserved for page titles and
+      // hero stats. Tracking tightens as size grows, which is what keeps large
+      // Inter from looking loose.
       fontSize: {
+        micro: ["11px", { lineHeight: "1.45", letterSpacing: "0.06em" }],
         xs: ["12px", { lineHeight: "1.5" }],
         sm: ["13px", { lineHeight: "1.5" }],
         base: ["14px", { lineHeight: "1.6" }],
-        lg: ["16px", { lineHeight: "1.5" }],
-        xl: ["20px", { lineHeight: "1.4" }],
-        "2xl": ["24px", { lineHeight: "1.3" }],
-        "timer": ["56px", { lineHeight: "1", letterSpacing: "-0.02em" }]
+        lg: ["16px", { lineHeight: "1.5", letterSpacing: "-0.005em" }],
+        xl: ["19px", { lineHeight: "1.4", letterSpacing: "-0.012em" }],
+        "2xl": ["23px", { lineHeight: "1.3", letterSpacing: "-0.018em" }],
+        "3xl": ["28px", { lineHeight: "1.25", letterSpacing: "-0.022em" }],
+        display: ["36px", { lineHeight: "1.15", letterSpacing: "-0.028em" }],
+        timer: ["58px", { lineHeight: "1", letterSpacing: "-0.03em" }]
       },
       transitionTimingFunction: {
         DEFAULT: "var(--ease)",

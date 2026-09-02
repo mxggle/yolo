@@ -1,21 +1,29 @@
-import { Check, CalendarClock, Pencil, Plus, Trash2, X } from "lucide-react";
+import { CalendarClock, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { validateTemplateSchedule } from "../../services/scheduleConflictService";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useTaskStore } from "../../stores/taskStore";
 import { useUiStore } from "../../stores/uiStore";
-import type { RecurrenceType, TaskPriority, TaskTemplate } from "../../types";
+import type {
+  Category,
+  RecurrenceType,
+  TaskPriority,
+  TaskTemplate
+} from "../../types";
+import { resolveCategoryColor } from "../../utils/category";
+import { cn } from "../../utils/cn";
 import { formatDurationCompact, parseEstimateMinutes } from "../../utils/duration";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { CategoryDot } from "../ui/CategoryDot";
 import { EmptyState } from "../ui/EmptyState";
-import { Field, Input, Select } from "../ui/Field";
+import { Field, Input } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
 import { PageHeader } from "../ui/PageHeader";
+import { SelectMenu, type SelectOption } from "../ui/SelectMenu";
 import { Switch } from "../ui/Switch";
-import { cn } from "../../utils/cn";
-import { resolveCategoryColor } from "../../utils/category";
+import { TimeField } from "../ui/TimeField";
+import { surfaceCard, surfaceCardInteractive } from "../ui/Card";
 
 const weekDays = [
   { value: 1, label: "Mon" },
@@ -27,6 +35,30 @@ const weekDays = [
   { value: 7, label: "Sun" }
 ];
 
+const RECURRENCE_OPTIONS: SelectOption<RecurrenceType>[] = [
+  { value: "daily", label: "Every day" },
+  { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Custom week" }
+];
+
+const PRIORITY_LABELS: Record<TaskPriority, string> = {
+  high: "High",
+  medium: "Medium",
+  low: "Low"
+};
+
+const PRIORITY_OPTIONS: SelectOption<TaskPriority>[] = (
+  ["high", "medium", "low"] as TaskPriority[]
+).map((value) => ({ value, label: PRIORITY_LABELS[value] }));
+
+function categoryOptions(categories: Category[]): SelectOption<string>[] {
+  return categories.map((category) => ({
+    value: category.id,
+    label: category.name,
+    adornment: <CategoryDot color={category.color} />
+  }));
+}
+
 function formatRecurrence(
   template: Pick<TaskTemplate, "recurrence_type" | "recurrence_days">
 ): string {
@@ -36,15 +68,6 @@ function formatRecurrence(
     .filter((day) => template.recurrence_days.includes(day.value))
     .map((day) => day.label);
   return labels.length > 0 ? labels.join(", ") : "No days";
-}
-
-function formatTimeRange(
-  template: Pick<TaskTemplate, "planned_start_time" | "planned_end_time">
-): string {
-  if (!template.planned_start_time) return "Anytime";
-  return template.planned_end_time
-    ? `${template.planned_start_time}–${template.planned_end_time}`
-    : template.planned_start_time;
 }
 
 function toggleDay(days: number[], day: number): number[] {
@@ -71,7 +94,7 @@ function DayPicker({
             aria-pressed={selected}
             onClick={() => onChange(toggleDay(days, day.value))}
             className={cn(
-              "h-9 w-11 rounded-lg border text-xs font-semibold outline-none",
+              "h-9 w-11 rounded-md border text-xs font-semibold outline-none",
               "transition-[background-color,border-color,box-shadow,transform] duration-fast active:scale-95 focus-visible:shadow-ring",
               selected
                 ? "yolo-brand-gradient border-primary bg-primary text-primary-foreground shadow-sm"
@@ -86,6 +109,154 @@ function DayPicker({
   );
 }
 
+/**
+ * The shape every plan item is edited through — the new-item form and the
+ * inline editor are the same five decisions, so they share one layout and one
+ * column rhythm rather than drifting apart.
+ */
+function TemplateFields({
+  categories,
+  title,
+  onTitle,
+  startTime,
+  onStartTime,
+  endTime,
+  onEndTime,
+  recurrenceType,
+  onRecurrenceType,
+  recurrenceDays,
+  onRecurrenceDays,
+  categoryId,
+  onCategoryId,
+  priority,
+  onPriority,
+  estimate,
+  onEstimate,
+  titlePlaceholder,
+  autoFocusTitle,
+  onFieldKeyDown
+}: {
+  categories: Category[];
+  title: string;
+  onTitle: (value: string) => void;
+  startTime: string;
+  onStartTime: (value: string) => void;
+  endTime: string;
+  onEndTime: (value: string) => void;
+  recurrenceType: RecurrenceType;
+  onRecurrenceType: (value: RecurrenceType) => void;
+  recurrenceDays: number[];
+  onRecurrenceDays: (value: number[]) => void;
+  categoryId: string;
+  onCategoryId: (value: string) => void;
+  priority: TaskPriority;
+  onPriority: (value: TaskPriority) => void;
+  estimate: string;
+  onEstimate: (value: string) => void;
+  titlePlaceholder?: string;
+  /** Inline editing starts in the title; the add form starts empty and quiet. */
+  autoFocusTitle?: boolean;
+  /** Enter/Escape handling for the plain text fields (see the inline editor). */
+  onFieldKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    // A query container, not a viewport breakpoint: this form lives inside the
+    // Canvas column, whose width the Thread takes a variable bite out of. At a
+    // wide window the canvas can still be ~500px, where the four-column row
+    // needs 442px before the title gets a single pixel — so the split has to be
+    // decided by this form's own width.
+    <div className="@container grid gap-3">
+      <div className="grid gap-3 @[36rem]:grid-cols-[minmax(0,1fr)_128px_128px_150px]">
+        <Field label="Title">
+          <Input
+            value={title}
+            placeholder={titlePlaceholder}
+            autoFocus={autoFocusTitle}
+            onFocus={autoFocusTitle ? (event) => event.currentTarget.select() : undefined}
+            onKeyDown={onFieldKeyDown}
+            onChange={(event) => onTitle(event.target.value)}
+          />
+        </Field>
+        <Field label="Start">
+          <TimeField
+            label="Start time"
+            value={startTime}
+            onChange={onStartTime}
+            clearable
+            className="w-full"
+          />
+        </Field>
+        <Field label="End">
+          <TimeField
+            label="End time"
+            value={endTime}
+            onChange={onEndTime}
+            clearable
+            className="w-full"
+          />
+        </Field>
+        <Field label="Repeat">
+          <SelectMenu
+            label="Repeat"
+            value={recurrenceType}
+            onChange={onRecurrenceType}
+            options={RECURRENCE_OPTIONS}
+          />
+        </Field>
+      </div>
+
+      <div className="grid gap-3 @[36rem]:grid-cols-[minmax(0,1fr)_128px_128px_150px]">
+        <Field label="Category">
+          <SelectMenu
+            label="Category"
+            value={categoryId}
+            onChange={onCategoryId}
+            options={categoryOptions(categories)}
+          />
+        </Field>
+        <Field label="Priority">
+          <SelectMenu
+            label="Priority"
+            value={priority}
+            onChange={onPriority}
+            options={PRIORITY_OPTIONS}
+          />
+        </Field>
+        <Field label="Estimate (min)">
+          <Input
+            type="number"
+            min="1"
+            value={estimate}
+            placeholder="45"
+            onKeyDown={onFieldKeyDown}
+            onChange={(event) => onEstimate(event.target.value)}
+          />
+        </Field>
+        {/* Empty 4th cell keeps the two rows on the same column cadence. */}
+        <div aria-hidden="true" />
+      </div>
+
+      {recurrenceType === "weekly" ? (
+        <div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">Days</div>
+          <DayPicker days={recurrenceDays} onChange={onRecurrenceDays} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ValidationNotice({ message }: { message: string }) {
+  return (
+    <div
+      role="alert"
+      className="mt-3 rounded-md border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground"
+    >
+      {message}
+    </div>
+  );
+}
+
 export function PlanPage() {
   const categories = useTaskStore((state) => state.categories);
   const templates = useTaskStore((state) => state.scheduleTemplates);
@@ -93,6 +264,11 @@ export function PlanPage() {
   const defaultCategoryId = useSettingsStore(
     (state) => state.settings.defaultCategoryId
   );
+
+  // The form used to hold the top third of the page open at all times, even
+  // when you came here only to read your plan. It now opens on request — and
+  // stays open by default only when there is nothing else to look at.
+  const [composing, setComposing] = useState(templates.length === 0);
 
   const [title, setTitle] = useState("");
   const [categoryId, setCategoryId] = useState("inbox");
@@ -123,6 +299,17 @@ export function PlanPage() {
     setCategoryId(defaultCategoryId || "inbox");
   }, [defaultCategoryId]);
 
+  function resetForm() {
+    setTitle("");
+    setEstimate("");
+    setStartTime("");
+    setEndTime("");
+    setPriority("medium");
+    setRecurrenceType("daily");
+    setRecurrenceDays([1, 2, 3, 4, 5]);
+    setCategoryId(defaultCategoryId || "inbox");
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = await createTemplate({
@@ -136,143 +323,104 @@ export function PlanPage() {
       recurrence_days: recurrenceType === "weekly" ? recurrenceDays : []
     });
     if (!result.ok) return;
-    setTitle("");
-    setEstimate("");
-    setStartTime("");
-    setEndTime("");
-    setPriority("medium");
-    setRecurrenceType("daily");
-    setRecurrenceDays([1, 2, 3, 4, 5]);
-    setCategoryId(defaultCategoryId || "inbox");
+    resetForm();
   }
 
   return (
     <div className="h-full overflow-auto px-6 py-7">
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-4xl">
         <PageHeader
           icon={CalendarClock}
           eyebrow="Plan"
           title="Recurring tasks"
           description="Reusable tasks that generate today's task list automatically."
+          actions={
+            <Button
+              type="button"
+              variant={composing ? "secondary" : "primary"}
+              onClick={() => setComposing((value) => !value)}
+              aria-expanded={composing}
+            >
+              {composing ? (
+                <>
+                  <X className="h-4 w-4" />
+                  Close
+                </>
+              ) : (
+                <>
+                  <Plus className="h-4 w-4" />
+                  New plan item
+                </>
+              )}
+            </Button>
+          }
         />
 
-        {/* New plan form */}
-        <form
-          onSubmit={handleSubmit}
-          className="mb-7 rounded-xl border border-border bg-surface p-5 shadow-card"
-        >
-          <div className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            New plan item
-          </div>
-          {/* Row 1: Title (grows) | Start | End | Repeat */}
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_120px_120px_140px]">
-            <Field label="Title">
-              <Input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Japanese study"
-              />
-            </Field>
-            <Field label="Start">
-              <Input
-                type="time"
-                value={startTime}
-                onChange={(event) => setStartTime(event.target.value)}
-              />
-            </Field>
-            <Field label="End">
-              <Input
-                type="time"
-                value={endTime}
-                onChange={(event) => setEndTime(event.target.value)}
-              />
-            </Field>
-            <Field label="Repeat">
-              <Select
-                value={recurrenceType}
-                onChange={(event) =>
-                  setRecurrenceType(event.target.value as RecurrenceType)
-                }
-              >
-                <option value="daily">Every day</option>
-                <option value="weekdays">Weekdays</option>
-                <option value="weekly">Custom week</option>
-              </Select>
-            </Field>
-          </div>
-
-          {/* Row 2: Category | Priority | Estimate — same column cadence as row 1 */}
-          <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_120px_120px_140px]">
-            <Field label="Category">
-              <Select
-                value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
-              >
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Priority">
-              <Select
-                value={priority}
-                onChange={(event) =>
-                  setPriority(event.target.value as TaskPriority)
-                }
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </Select>
-            </Field>
-            <Field label="Estimate (min)">
-              <Input
-                type="number"
-                min="1"
-                value={estimate}
-                onChange={(event) => setEstimate(event.target.value)}
-                placeholder="45"
-              />
-            </Field>
-            {/* Empty 4th cell keeps columns aligned with row 1 */}
-            <div aria-hidden="true" />
-          </div>
-
-          {recurrenceType === "weekly" ? (
-            <div className="mt-3">
-              <div className="mb-2 text-sm font-medium text-muted-foreground">
-                Days
-              </div>
-              <DayPicker days={recurrenceDays} onChange={setRecurrenceDays} />
+        {composing ? (
+          <form
+            onSubmit={handleSubmit}
+            className={`mb-6 ${surfaceCard} p-5 motion-safe:animate-fade-in`}
+          >
+            <div className="mb-4 text-micro font-semibold uppercase text-muted-foreground">
+              New plan item
             </div>
-          ) : null}
 
-          {!validation.ok ? (
-            <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
-              {validation.message}
+            <TemplateFields
+              categories={categories}
+              title={title}
+              onTitle={setTitle}
+              titlePlaceholder="Japanese study"
+              startTime={startTime}
+              onStartTime={setStartTime}
+              endTime={endTime}
+              onEndTime={setEndTime}
+              recurrenceType={recurrenceType}
+              onRecurrenceType={setRecurrenceType}
+              recurrenceDays={recurrenceDays}
+              onRecurrenceDays={setRecurrenceDays}
+              categoryId={categoryId}
+              onCategoryId={setCategoryId}
+              priority={priority}
+              onPriority={setPriority}
+              estimate={estimate}
+              onEstimate={setEstimate}
+            />
+
+            {!validation.ok ? <ValidationNotice message={validation.message} /> : null}
+
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  resetForm();
+                  setComposing(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!title.trim() || !validation.ok}>
+                <Plus className="h-4 w-4" />
+                Add plan
+              </Button>
             </div>
-          ) : null}
+          </form>
+        ) : null}
 
-          <div className="mt-4 flex justify-end">
-            <Button
-              type="submit"
-              disabled={!title.trim() || !validation.ok}
-            >
-              <Plus className="h-4 w-4" />
-              Add plan
-            </Button>
-          </div>
-        </form>
-
-        {/* Template list */}
         <div className="space-y-3">
           {templates.length === 0 ? (
             <EmptyState
               icon={CalendarClock}
               title="No plan items yet."
-              hint="Add a recurring task above to generate today's tasks automatically."
+              hint="Add a recurring task to generate today's tasks automatically."
+              action={
+                !composing ? (
+                  <Button type="button" size="sm" onClick={() => setComposing(true)}>
+                    <Plus className="h-4 w-4" />
+                    New plan item
+                  </Button>
+                ) : undefined
+              }
               dashed
             />
           ) : (
@@ -353,104 +501,52 @@ function PlanItem({ template }: { template: TaskTemplate }) {
   }
 
   if (editing) {
+    const canSave = Boolean(title.trim()) && validation.ok;
+
+    // Enter commits, Escape backs out. On the text fields only — inside the
+    // category select or a time popover, Escape belongs to the popover.
+    const onFieldKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (canSave) void saveEdit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setEditing(false);
+      }
+    };
+
     return (
-      <div className="rounded-xl border border-border bg-surface p-4 shadow-card">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_120px_120px_140px]">
-          <Field label="Title">
-            <Input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </Field>
-          <Field label="Start">
-            <Input
-              type="time"
-              value={startTime}
-              onChange={(event) => setStartTime(event.target.value)}
-            />
-          </Field>
-          <Field label="End">
-            <Input
-              type="time"
-              value={endTime}
-              onChange={(event) => setEndTime(event.target.value)}
-            />
-          </Field>
-          <Field label="Repeat">
-            <Select
-              value={recurrenceType}
-              onChange={(event) =>
-                setRecurrenceType(event.target.value as RecurrenceType)
-              }
-            >
-              <option value="daily">Every day</option>
-              <option value="weekdays">Weekdays</option>
-              <option value="weekly">Custom week</option>
-            </Select>
-          </Field>
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_120px_120px_140px]">
-          <Field label="Category">
-            <Select
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              {categories.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Priority">
-            <Select
-              value={priority}
-              onChange={(event) =>
-                setPriority(event.target.value as TaskPriority)
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </Select>
-          </Field>
-          <Field label="Estimate (min)">
-            <Input
-              type="number"
-              min="1"
-              value={estimate}
-              onChange={(event) => setEstimate(event.target.value)}
-            />
-          </Field>
-          <div aria-hidden="true" />
-        </div>
-        {recurrenceType === "weekly" ? (
-          <div className="mt-3">
-            <div className="mb-2 text-sm font-medium text-muted-foreground">
-              Days
-            </div>
-            <DayPicker days={recurrenceDays} onChange={setRecurrenceDays} />
-          </div>
-        ) : null}
-        {!validation.ok ? (
-          <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
-            {validation.message}
-          </div>
-        ) : null}
+      <div className={`${surfaceCard} p-5`}>
+        <TemplateFields
+          categories={categories}
+          title={title}
+          onTitle={setTitle}
+          startTime={startTime}
+          onStartTime={setStartTime}
+          endTime={endTime}
+          onEndTime={setEndTime}
+          recurrenceType={recurrenceType}
+          onRecurrenceType={setRecurrenceType}
+          recurrenceDays={recurrenceDays}
+          onRecurrenceDays={setRecurrenceDays}
+          categoryId={categoryId}
+          onCategoryId={setCategoryId}
+          priority={priority}
+          onPriority={setPriority}
+          estimate={estimate}
+          onEstimate={setEstimate}
+          autoFocusTitle
+          onFieldKeyDown={onFieldKeyDown}
+        />
+
+        {!validation.ok ? <ValidationNotice message={validation.message} /> : null}
+
         <div className="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setEditing(false)}
-          >
+          <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
             <X className="h-4 w-4" />
             Cancel
           </Button>
-          <Button
-            type="button"
-            onClick={saveEdit}
-            disabled={!title.trim() || !validation.ok}
-          >
+          <Button type="button" onClick={saveEdit} disabled={!canSave}>
             <Check className="h-4 w-4" />
             Save
           </Button>
@@ -462,87 +558,102 @@ function PlanItem({ template }: { template: TaskTemplate }) {
   return (
     <div
       className={cn(
-        "group relative overflow-hidden rounded-xl border border-border bg-surface p-4 pl-5 shadow-card transition-[box-shadow,border-color,transform] duration-fast hover:-translate-y-0.5 hover:border-border-strong hover:shadow-md",
+        `group relative overflow-hidden ${surfaceCard} ${surfaceCardInteractive} py-3.5 pl-5 pr-3.5`,
         !template.enabled && "opacity-70"
       )}
     >
       <span
         className="absolute inset-y-0 left-0 w-1"
-        style={{ backgroundColor: template.enabled ? categoryColor : "hsl(var(--border))" }}
+        style={{
+          backgroundColor: template.enabled ? categoryColor : "hsl(var(--border))"
+        }}
         aria-hidden="true"
       />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <div className="flex shrink-0 flex-col items-center justify-center rounded-lg bg-muted px-2.5 py-1.5 text-center ring-1 ring-inset ring-border">
-            {template.planned_start_time ? (
-              <>
-                <span className="text-sm font-semibold tabular-nums text-foreground">
-                  {template.planned_start_time}
-                </span>
-                {template.planned_end_time ? (
-                  <span className="text-[10px] tabular-nums text-muted-foreground">
-                    {template.planned_end_time}
-                  </span>
-                ) : null}
-              </>
-            ) : (
-              <span className="text-xs font-medium text-muted-foreground">Anytime</span>
-            )}
+      <div className="flex items-center gap-4">
+        {/* A fixed-width clock column, so every row's title starts on the same
+            vertical line whether or not the item has a planned time. */}
+        <div className="w-[76px] shrink-0 text-center">
+          {template.planned_start_time ? (
+            <>
+              <div className="text-sm font-semibold tabular-nums leading-tight text-foreground">
+                {template.planned_start_time}
+              </div>
+              <div className="text-xs tabular-nums leading-tight text-muted-foreground">
+                {template.planned_end_time ? `– ${template.planned_end_time}` : "onwards"}
+              </div>
+            </>
+          ) : (
+            <div className="text-xs font-medium text-subtle">Anytime</div>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="truncate text-sm font-semibold text-foreground">
+              {template.title}
+            </h3>
+            {!validation.ok ? (
+              <Badge variant="danger" dot>
+                Conflict
+              </Badge>
+            ) : null}
+            {!template.enabled ? <Badge variant="neutral">Off</Badge> : null}
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="truncate text-sm font-semibold text-foreground">
-                {template.title}
-              </h3>
-              <Badge variant="primary">{formatRecurrence(template)}</Badge>
-              {!validation.ok ? <Badge variant="danger" dot>Conflict</Badge> : null}
-              {!template.enabled ? <Badge variant="neutral">Off</Badge> : null}
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <CategoryDot color={category?.color} />
-                {category?.name ?? "Inbox"}
-              </span>
-              <span className="capitalize">{template.priority}</span>
-              {template.estimated_minutes ? (
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground/70">
+              {formatRecurrence(template)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <CategoryDot color={category?.color} />
+              {category?.name ?? "Inbox"}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{PRIORITY_LABELS[template.priority]}</span>
+            {template.estimated_minutes ? (
+              <>
+                <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
                   {formatDurationCompact(template.estimated_minutes * 60)}
                 </span>
-              ) : null}
-            </div>
+              </>
+            ) : null}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Editing is occasional; on/off is the control people come back for,
+              so only the former is hover-revealed. */}
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast focus-within:opacity-100 group-hover:opacity-100">
+            <IconButton
+              icon={Pencil}
+              label={`Edit ${template.title}`}
+              onClick={() => setEditing(true)}
+            />
+            <IconButton
+              icon={Trash2}
+              label={`Delete ${template.title}`}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    await confirm({
+                      title: "Delete plan item",
+                      message:
+                        "Delete this plan item? Existing task history will stay.",
+                      confirmLabel: "Delete",
+                      danger: true
+                    })
+                  ) {
+                    await deleteTemplate(template.id);
+                  }
+                })();
+              }}
+            />
+          </div>
           <Switch
             checked={template.enabled}
             onChange={(enabled) => void updateTemplate(template.id, { enabled })}
-            label={template.enabled ? "Enabled" : "Disabled"}
-          />
-          <IconButton
-            icon={Pencil}
-            label="Edit plan item"
-            variant="secondary"
-            onClick={() => setEditing(true)}
-          />
-          <IconButton
-            icon={Trash2}
-            label="Delete plan item"
-            onClick={() => {
-              void (async () => {
-                if (
-                  await confirm({
-                    title: "Delete plan item",
-                    message:
-                      "Delete this plan item? Existing task history will stay.",
-                    confirmLabel: "Delete",
-                    danger: true
-                  })
-                ) {
-                  await deleteTemplate(template.id);
-                }
-              })();
-            }}
+            label={`${template.title} enabled`}
           />
         </div>
       </div>

@@ -1,26 +1,32 @@
-import { AssistantShowcase } from "./components/AssistantShowcase";
+import { Autonomy } from "./components/Autonomy";
 import { Download } from "./components/Download";
-import { FeatureGrid } from "./components/FeatureGrid";
-import { Features } from "./components/Features";
 import { Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
-import { McpShowcase } from "./components/McpShowcase";
+import { Interop } from "./components/Interop";
+import { Loop } from "./components/Loop";
+import { Manifesto } from "./components/Manifesto";
+import { Memory } from "./components/Memory";
 import { Nav } from "./components/Nav";
-import { ScreensGallery } from "./components/ScreensGallery";
-import { Workflow } from "./components/Workflow";
+import { Programs } from "./components/Programs";
+import { Substrate } from "./components/Substrate";
+import { Tools } from "./components/Tools";
 
 export default function App() {
   return (
-    <div className="min-h-screen bg-background text-foreground antialiased">
+    <div className="relative">
       <Nav />
       <main>
         <Hero />
-        <AssistantShowcase />
-        <Workflow />
-        <Features />
-        <ScreensGallery />
-        <McpShowcase />
-        <FeatureGrid />
+        <Manifesto />
+        {/* The record comes before the machinery: the agent's claim only means
+            something once you have seen what it reasons about. */}
+        <Substrate />
+        <Loop />
+        <Autonomy />
+        <Tools />
+        <Programs />
+        <Memory />
+        <Interop />
         <Download />
       </main>
       <Footer />

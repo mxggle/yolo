@@ -8,6 +8,13 @@ type AssistantSessionRow = {
   updated_at: string;
 };
 
+/** The rolling context summary for one session, plus the id of the last message
+ *  it covers (W6). A session with no summary yet reads as nulls. */
+export type SessionSummaryRow = {
+  summary: string | null;
+  summary_watermark: string | null;
+};
+
 function toSession(row: AssistantSessionRow): AssistantSession {
   return {
     id: row.id,
@@ -54,6 +61,34 @@ export const assistantSessionRepository = {
   async touch(id: string, updatedAt: string): Promise<void> {
     const db = await getDatabase();
     await db.execute("UPDATE assistant_sessions SET updated_at = $1 WHERE id = $2", [updatedAt, id]);
+  },
+
+  /**
+   * Read the session's rolling context summary and its watermark (W6). Returns
+   * `{ summary: null, watermark: null }` for a session that has never been
+   * summarized — the normal case, and one the prompt builder handles by simply
+   * carrying less context forward.
+   */
+  async getSummary(id: string): Promise<{ summary: string | null; watermark: string | null }> {
+    const db = await getDatabase();
+    const rows = await db.select<SessionSummaryRow[]>(
+      "SELECT summary, summary_watermark FROM assistant_sessions WHERE id = $1",
+      [id]
+    );
+    return {
+      summary: rows[0]?.summary ?? null,
+      watermark: rows[0]?.summary_watermark ?? null
+    };
+  },
+
+  /** Store a freshly folded summary together with the id of the last message it
+   *  covers, so the next pass only reads what came after it. */
+  async saveSummary(id: string, summary: string, watermark: string): Promise<void> {
+    const db = await getDatabase();
+    await db.execute(
+      "UPDATE assistant_sessions SET summary = $1, summary_watermark = $2 WHERE id = $3",
+      [summary, watermark, id]
+    );
   },
 
   /** Delete a session and all of its messages (no FK cascade in the schema). */

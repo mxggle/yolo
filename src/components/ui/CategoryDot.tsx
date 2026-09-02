@@ -12,7 +12,7 @@ export function CategoryDot({
   return (
     <span
       className={cn(
-        "inline-block h-2 w-2 shrink-0 rounded-full ring-1 ring-inset ring-black/10",
+        "inline-block h-2 w-2 shrink-0 rounded-full ring-1 ring-inset ring-black/10 dark:ring-white/20",
         className
       )}
       style={{ backgroundColor: resolveCategoryColor(color) }}

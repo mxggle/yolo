@@ -91,11 +91,11 @@ textarea,
   --warning-soft: 38 96% 94%;
   --warning-soft-foreground: 28 80% 36%;
 
-  /* Radius */
-  --radius-sm: 7px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  /* Radius — crisper than the previous scale; desktop, not mobile. */
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
   --radius-full: 9999px;
 
   /* Shadows — layered, soft, tinted with the canvas's blue ink so
@@ -223,12 +223,31 @@ select {
 }
 
 /* ─── Focus ring ─────────────────────────────────────────────────────────── */
-/* Soft, modern focus: subtle outer glow rather than a hard outline. */
-
+/*
+ * One ring for the whole app: a 2px outline held 2px off the control.
+ *
+ * The offset is the whole point. A translucent halo (the previous approach)
+ * disappears completely on the primary button and on any filled semantic
+ * surface, because ring and fill are the same hue. An offset outline always
+ * has the page behind it in the gap, so it reads on every surface — accent
+ * button, amber badge, dark canvas — without per-variant overrides.
+ *
+ * Utilities can still layer `shadow-ring` on top; it is now soft enough to
+ * read as a glow around the outline rather than a competing second ring.
+ */
 :focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+/* Overlay surfaces take focus only to seed keyboard navigation inside them.
+   Ringing the whole panel would say "this panel is the control", which it
+   isn't — the item the arrow keys land on is. */
+[role="dialog"]:focus-visible,
+[role="menu"]:focus-visible,
+[role="listbox"]:focus-visible,
+[role="tooltip"]:focus-visible {
   outline: none;
-  box-shadow: var(--ring-shadow);
-  border-color: hsl(var(--ring));
 }
 
 .tabular-nums {
@@ -254,6 +273,44 @@ select {
     radial-gradient(1100px 520px at 6% -12%, hsl(var(--primary) / 0.1), transparent 62%),
     radial-gradient(900px 480px at 102% -6%, hsl(194 92% 56% / 0.08), transparent 58%),
     radial-gradient(820px 460px at 50% 112%, hsl(206 92% 58% / 0.06), transparent 60%);
+}
+
+/* Sidebar material.
+   The sidebar is flush against the window edge on every platform, separated
+   from the content by a hairline. It stays translucent rather than opaque:
+   what shows through is the `.app-canvas` aurora, which is enough to tint the
+   panel and keep it from reading as a flat slab beside the content. Opaque
+   fallback where backdrop-filter is missing. */
+.sidebar-material {
+  background-color: hsl(var(--surface));
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .sidebar-material {
+    background-color: hsl(var(--surface) / 0.7);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+}
+
+.dark .sidebar-material {
+  background-color: hsl(var(--surface));
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .dark .sidebar-material {
+    background-color: hsl(var(--surface) / 0.62);
+  }
+}
+
+/* Sidebar row hover — AppKit's source list uses a neutral wash tied to the
+   label ink, not the muted token, so it stays quiet under the selection pill. */
+.sidebar-row:hover {
+  background-color: hsl(var(--foreground) / 0.05);
+}
+
+.dark .sidebar-row:hover {
+  background-color: hsl(0 0% 100% / 0.06);
 }
 
 /* Signature gradient text — hero titles and stat numbers. */
@@ -315,7 +372,7 @@ select {
   container: focus-controls / inline-size;
 }
 
-@container focus-controls (max-width: 300px) {
+@container focus-controls (max-width: 260px) {
   .focus-control-label {
     display: none;
   }

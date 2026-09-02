@@ -18,6 +18,7 @@ import { FocusButton } from "./FocusButton";
 import { FocusCelebration } from "./FocusCelebration";
 import { FocusClock } from "./FocusClock";
 import { StopSessionDialog } from "./StopSessionDialog";
+import { Tooltip } from "../ui/Tooltip";
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -247,15 +248,16 @@ function ZenStage({ onExit, reduce }: { onExit: () => void; reduce: boolean }) {
         )}
       >
         <AmbientControls align="end" triggerClassName="h-9 w-9 rounded-lg [&_svg]:h-5 [&_svg]:w-5" />
-        <button
-          type="button"
-          onClick={onExit}
-          aria-label="Exit full-screen focus"
-          title="Exit full-screen (Esc)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:shadow-ring"
-        >
-          <Minimize2 className="h-5 w-5" />
-        </button>
+        <Tooltip content="Exit full-screen (Esc)" side="bottom">
+          <button
+            type="button"
+            onClick={onExit}
+            aria-label="Exit full-screen focus"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors duration-fast hover:bg-surface-2 hover:text-foreground"
+          >
+            <Minimize2 className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
 
       {/* ── Center stage ── */}
@@ -269,7 +271,7 @@ function ZenStage({ onExit, reduce }: { onExit: () => void; reduce: boolean }) {
           <>
             {/* Title block */}
             <div className="flex flex-col items-center text-center">
-              <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              <span className="flex items-center gap-2 text-micro font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                 <span className="relative flex h-2 w-2">
                   {isRunning ? (
                     <span
@@ -290,7 +292,13 @@ function ZenStage({ onExit, reduce }: { onExit: () => void; reduce: boolean }) {
                 </span>
                 {isRunning ? "Current Focus" : "Paused"}
               </span>
-              <h1 className="mt-3 max-w-xl text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground sm:text-3xl">
+              {/* Capped at three lines: this stage centres a fixed stack, and
+                  a long title — or a CJK one, which has no spaces to break on
+                  and so wraps at every character — otherwise grew until the
+                  clock and the controls were pushed off the bottom of the
+                  screen with nothing to scroll. `sm:` is right here: the zen
+                  overlay *is* the window. */}
+              <h1 className="mt-3 line-clamp-3 max-w-xl text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground sm:text-3xl">
                 {focusedTask.title}
               </h1>
               <div className="mt-3">
@@ -305,7 +313,12 @@ function ZenStage({ onExit, reduce }: { onExit: () => void; reduce: boolean }) {
                 face gets the wide, content-height stage a dedicated timer
                 app would give it. */}
             <div
-              className={clockLayout === "orb" ? "relative aspect-square" : "relative"}
+              className={
+                // `min-h-0` lets the orb give height back when the stack is
+                // taller than the screen, instead of holding its square and
+                // shoving the controls out of view.
+                clockLayout === "orb" ? "relative aspect-square min-h-0" : "relative"
+              }
               style={
                 clockLayout === "orb"
                   ? { width: "clamp(260px, 40vmin, 420px)", containerType: "inline-size" }
@@ -330,7 +343,7 @@ function ZenStage({ onExit, reduce }: { onExit: () => void; reduce: boolean }) {
             </div>
 
             {/* Controls — understated centered pills in the scene's accent */}
-            <div className={cn("flex items-center gap-3", chromeClass)}>
+            <div className={cn("flex flex-wrap items-center justify-center gap-3", chromeClass)}>
               {isRunning ? (
                 <FocusButton
                   type="button"

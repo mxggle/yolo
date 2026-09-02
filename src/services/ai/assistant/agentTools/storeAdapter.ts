@@ -1,4 +1,5 @@
 import { useTaskStore } from "../../../../stores/taskStore";
+import { timeEntryRepository } from "../../../../db/timeEntryRepository";
 import type { CreateTaskInput, UpdateTaskInput } from "../../../../types";
 import type { AgentTaskStore } from "./types";
 
@@ -18,6 +19,7 @@ export function createAgentTaskStore(): AgentTaskStore {
   return {
     getAllTasks: () => state().allTasks,
     getCategories: () => state().categories.map((category) => ({ id: category.id, name: category.name })),
+    getTaskDurationSeconds: (id: string) => timeEntryRepository.getTaskDurationSeconds(id),
 
     async createTask(input: CreateTaskInput) {
       const beforeIds = new Set(state().allTasks.map((task) => task.id));

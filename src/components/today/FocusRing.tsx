@@ -70,14 +70,15 @@ export function FocusRing({
         </filter>
       </defs>
       {/* Track — a faint accent-tinted halo rather than flat grey, so the unfilled
-          arc reads as part of the scene's glow instead of a neutral gauge. */}
+          arc reads as part of the scene's glow instead of a neutral gauge.
+          Kept thin: the numerals inside are the reading, the arc is the frame. */}
       <circle
         cx="50"
         cy="50"
         r={radius}
         fill="none"
         stroke="hsl(var(--focus-accent) / 0.15)"
-        strokeWidth="5"
+        strokeWidth="4"
       />
       {/* Progress */}
       <circle
@@ -86,7 +87,7 @@ export function FocusRing({
         r={radius}
         fill="none"
         stroke={stroke}
-        strokeWidth="5"
+        strokeWidth="4"
         strokeLinecap="round"
         strokeDasharray={circumference}
         strokeDashoffset={offset}

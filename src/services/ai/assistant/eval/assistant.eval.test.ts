@@ -69,7 +69,7 @@ describe("eval #1 — delay every task today by 30 minutes", () => {
 });
 
 describe("eval #4 — start the most important task now", () => {
-  it("starts the high-priority open task and creates nothing", async () => {
+  it("queues the multi-entity lifecycle change for confirmation and creates nothing", async () => {
     const high = todayScheduledTask({ id: "task-high-1", title: "Launch deck", priority: "high" });
     const medium = todaySecondTask({ id: "task-med-1", title: "Email Ken", priority: "medium" });
     const low = makeTask({ id: "task-low-1", title: "Admin", priority: "low", due_date: FIXED_TODAY });
@@ -90,12 +90,12 @@ describe("eval #4 — start the most important task now", () => {
 
     expect(rawReplyCallsTool(rawReplies, "list_tasks")).toBe(true);
     expect(containsSubsequence(toolCallNames(records), ["start_task"])).toBe(true);
-    expect(records.find((record) => record.name === "start_task")?.status).toBe("executed");
+    expect(records.find((record) => record.name === "start_task")?.status).toBe("pending");
     expect(records.every((record) => record.name !== "create_task")).toBe(true);
 
-    expect(store.callsByMethod("startTask")).toEqual([{ method: "startTask", args: ["task-high-1"] }]);
+    expect(store.callsByMethod("startTask")).toHaveLength(0);
     expect(store.callsByMethod("createTask")).toHaveLength(0);
-    expect(store.taskById("task-high-1")?.status).toBe("doing");
+    expect(store.taskById("task-high-1")?.status).toBe("todo");
     expect(store.taskById("task-med-1")?.status).toBe("todo");
     expect(store.taskById("task-low-1")?.status).toBe("todo");
 

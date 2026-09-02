@@ -1,11 +1,10 @@
 import { generateChat as defaultGenerateChat } from "../chatClient";
 import type { AiSettings, ChatInput, ChatTurn } from "../providers";
-import { isDestructive, needsConfirm, queuedWriteError } from "./agentTools/permissions";
 import { nativeToolSpecs, toolByName } from "./agentTools/registry";
+import type { RunOrigin } from "./agentTools/origin";
 import type { AgentToolDeps, PermissionLevel, ToolCallRecord } from "./agentTools/types";
+import { executeToolCall } from "./agentTools/executor";
 import { parseToolCalls, type ParsedToolCall } from "./responseParser";
-import { createId } from "../../../utils/id";
-import { describeToolCallForDisplay } from "./toolDisplay";
 import { runProgram } from "./ptc/sandbox";
 import { buildHostTools } from "./ptc/registryBridge";
 
@@ -24,6 +23,18 @@ export type ToolLoopInput = {
   messages: ChatTurn[];
   level: PermissionLevel;
   deps: AgentToolDeps;
+  /** Who started this run. `trigger` runs are capped at `ask` by the executor
+   *  (invariant 11); the value is carried on `deps` so every call site inherits
+   *  it, and mirrored here only for the loop's own bookkeeping. */
+  origin?: RunOrigin;
+  /**
+   * Mid-run steering (W8). Return queued user text to fold into the run, or
+   * null. **Consulted only at step boundaries** — see the call site: it sits in
+   * the loop preamble, before this step's generation, and is never reachable
+   * from inside the read or write phases. That placement is the guarantee that
+   * a steer can never land between two writes of the same step.
+   */
+  onCheckInterrupt?: () => string | null;
   onStep?: (label: string) => void;
   onToken?: (chunk: string) => void;
   onStreamStep?: (stepIndex: number, kind: "reasoning" | "final") => void;
@@ -39,13 +50,21 @@ export type ToolLoopDeps = {
   ) => Promise<{ text: string; toolCalls: ParsedToolCall[]; truncated?: boolean }>;
 };
 
-export type ToolLoopResult = { reply: string; toolCalls: ToolCallRecord[] };
+/** One accepted mid-run steer, recorded as its own step in the trace. */
+export type SteeredStep = {
+  /** The loop step the steer was injected *before*. */
+  step: number;
+  text: string;
+};
 
-function expectedUpdatedAtFor(rec: Pick<ToolCallRecord, "undo">, deps: AgentToolDeps): string | undefined {
-  if (!rec.undo || rec.undo.kind !== "restore_task") return undefined;
-  const taskId = rec.undo.taskId;
-  return deps.store.getAllTasks().find((task) => task.id === taskId)?.updated_at;
-}
+export type ToolLoopResult = {
+  reply: string;
+  toolCalls: ToolCallRecord[];
+  stepCount: number;
+  terminationReason: "completed" | "clarify" | "aborted" | "max_steps" | "provider_error";
+  /** Steers folded into this run, in order. Empty for an unsteered turn. */
+  steered: SteeredStep[];
+};
 
 /** Give every call a stable id so structured replay can pair results to calls
  *  even for providers that don't emit ids (Gemini, JSON text fallback). */
@@ -58,12 +77,56 @@ export async function runToolLoop(
   deps: ToolLoopDeps = { generateChat: defaultGenerateChat }
 ): Promise<ToolLoopResult> {
   const settings = input.settings ?? ({} as AiSettings);
+  // The origin rides on deps from here on, so every executor call in this loop
+  // — direct, program-driven, or added later — carries invariant 11's ceiling
+  // without each call site having to remember it.
+  const origin: RunOrigin = input.origin ?? input.deps.origin ?? "user";
+  const toolDeps: AgentToolDeps = { ...input.deps, origin };
   const messages: ChatTurn[] = [...input.messages];
   const records: ToolCallRecord[] = [];
+  const steered: SteeredStep[] = [];
+  let completedSteps = 0;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     if (input.signal?.aborted) {
-      return { reply: "", toolCalls: records };
+      return { reply: "", toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
+    }
+    completedSteps = step + 1;
+
+    // ── Step boundary (W8) ───────────────────────────────────────────────
+    // The ONLY place a steer enters the run. The previous step has fully
+    // settled — its writes executed or queued, its results already pushed as
+    // an exchange — and the next generation has not started. Injecting here
+    // means new instructions change what happens *next* while everything that
+    // already happened stays exactly as it happened; Revert, not a fake
+    // rollback, is the escape hatch for a write the user changed their mind
+    // about. Nothing below this block consults the queue.
+    let queued: string | null = null;
+    try {
+      queued = input.onCheckInterrupt?.() ?? null;
+    } catch {
+      queued = null; // a broken UI callback must never sink a turn
+    }
+    if (queued && queued.trim().length > 0) {
+      const text = queued.trim();
+      steered.push({ step, text });
+      // Fold onto the trailing user turn rather than pushing a second one.
+      // The previous step ends with a user turn carrying this step's tool
+      // results, and Anthropic (and Gemini) reject two user messages in a row —
+      // the mappers in providers.ts are a straight per-turn map, so a bare
+      // push here would 400 the very run being steered. Appending keeps the
+      // tool_result blocks leading their message, which is the order Anthropic
+      // requires, and puts the steer where a user's words already go.
+      const tail = messages[messages.length - 1];
+      if (tail && tail.role === "user") {
+        messages[messages.length - 1] = {
+          ...tail,
+          content: tail.content.length > 0 ? `${tail.content}\n\n${text}` : text
+        };
+      } else {
+        messages.push({ role: "user", content: text });
+      }
+      input.onStep?.("Taking your steer...");
     }
     const genInput: ChatInput = {
       system: input.system,
@@ -90,7 +153,9 @@ export async function runToolLoop(
       }
     } catch (error) {
       // An abort surfaces here as a thrown error — treat it as a clean stop.
-      if (input.signal?.aborted) return { reply: "", toolCalls: records };
+      if (input.signal?.aborted) {
+        return { reply: "", toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
+      }
       // Nothing executed or queued yet: surface the provider error (bad key,
       // rate limit, offline) instead of dissolving it into an empty reply.
       if (records.length === 0) throw error;
@@ -102,13 +167,15 @@ export async function runToolLoop(
 
     // The signal may have aborted *during* generation; don't run tool calls
     // (especially writes) the user already cancelled.
-    if (input.signal?.aborted) return { reply: raw.trim(), toolCalls: records };
+    if (input.signal?.aborted) {
+      return { reply: raw.trim(), toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
+    }
 
     const isNative = nativeCalls !== null;
     const parsedCalls = nativeCalls ?? parseToolCalls(raw);
     if (!parsedCalls) {
       input.onStreamStep?.(step, "final");
-      return { reply: raw.trim(), toolCalls: records };
+      return { reply: raw.trim(), toolCalls: records, stepCount: completedSteps, terminationReason: "completed", steered };
     }
     const calls = ensureCallIds(parsedCalls, step);
 
@@ -125,7 +192,12 @@ export async function runToolLoop(
         messages.push({
           role: "assistant",
           content: raw.trim(),
-          toolCalls: assistantCalls.map((call) => ({ id: call.id, name: call.name, args: call.args }))
+          toolCalls: assistantCalls.map((call) => ({
+            id: call.id,
+            name: call.name,
+            args: call.args,
+            ...(call.thoughtSignature !== undefined ? { thoughtSignature: call.thoughtSignature } : {})
+          }))
         });
         messages.push({ role: "user", content: followUp, toolResults: results });
         return;
@@ -167,7 +239,7 @@ export async function runToolLoop(
         const reply =
           options.length > 0 ? `${data.question}\n\n${options.map((opt) => `- ${opt}`).join("\n")}` : data.question;
         input.onStreamStep?.(step, "final");
-        return { reply, toolCalls: records };
+        return { reply, toolCalls: records, stepCount: completedSteps, terminationReason: "clarify", steered };
       }
     }
 
@@ -184,13 +256,16 @@ export async function runToolLoop(
         continue;
       }
       input.onStep?.("Running a program...");
-      const hostTools = buildHostTools(input.deps, input.level, records);
+      const hostTools = buildHostTools({ ...toolDeps, signal: input.signal }, input.level, records);
       const ptc = await runProgram(code, {
         tools: hostTools,
         signal: input.signal,
         timeoutMs: PROGRAM_TIMEOUT_MS,
         maxCalls: PROGRAM_MAX_CALLS
       });
+      if (input.signal?.aborted) {
+        return { reply: raw.trim(), toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
+      }
       const callLines = ptc.calls.map(
         (call) => `  - ${call.name}: ${call.error ? `error - ${call.error}` : "ok"}`
       );
@@ -200,7 +275,7 @@ export async function runToolLoop(
             ...(ptc.logs.length > 0 ? [`logs:`, ...ptc.logs.map((line) => `  ${line}`)] : []),
             ...(callLines.length > 0 ? [`tool calls made:`, ...callLines] : [])
           ].join("\n")
-        : `execute_program: FAILED - ${ptc.error}${callLines.length > 0 ? `\ntool calls made:\n${callLines.join("\n")}` : ""}`;
+        : `execute_program: FAILED - ${ptc.error}${ptc.partialEffects ? " (some host calls may already have taken effect)" : ""}${callLines.length > 0 ? `\ntool calls made:\n${callLines.join("\n")}` : ""}`;
       pushExchange(
         [programCall],
         [{ id: programCall.id, name: "execute_program", content: programFeedback }],
@@ -232,71 +307,43 @@ export async function runToolLoop(
     await Promise.all(
       readIndices.map(async (idx) => {
         const call = calls[idx];
-        const tool = toolByName(call.name)!;
         input.onStep?.(`Looking up ${call.name}...`);
-        const parsed = tool.parameters.safeParse(call.args);
-        if (!parsed.success) {
-          feedback[idx] = `${call.name}: invalid args - ${parsed.error.issues[0]?.message ?? "bad args"}`;
-          return;
-        }
-        const result = await tool.execute(call.args, input.deps);
-        feedback[idx] = `${call.name}: ${result.ok ? result.summary : result.error}`;
+        const outcome = await executeToolCall({
+          name: call.name,
+          args: call.args,
+          level: input.level,
+          deps: { ...toolDeps, signal: input.signal },
+          origin,
+          signal: input.signal
+        });
+        feedback[idx] = outcome.feedback;
       })
     );
+
+    // Stop is a safety boundary, not just a streaming hint. In particular, do
+    // not enter the sequential write phase after cancellation during a read.
+    if (input.signal?.aborted) {
+      return { reply: raw.trim(), toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
+    }
 
     for (let idx = 0; idx < calls.length; idx++) {
       const call = calls[idx];
       const tool = toolByName(call.name);
       if (!tool || tool.category === "read" || call.argsInvalid) continue;
 
-      const parsed = tool.parameters.safeParse(call.args);
-      if (!parsed.success) {
-        feedback[idx] = `${call.name}: invalid args - ${parsed.error.issues[0]?.message ?? "bad args"}`;
-        continue;
-      }
-
-      const display = describeToolCallForDisplay(call.name, parsed.data, input.deps.store.getAllTasks());
-      const base: ToolCallRecord = {
-        id: createId("tc"),
+      const outcome = await executeToolCall({
         name: call.name,
         args: call.args,
-        category: "write",
-        destructive: isDestructive(tool, parsed.data),
-        summary: display.summary,
-        targetTitle: display.targetTitle,
-        status: "pending"
-      };
-
-      if (needsConfirm(tool, input.level, parsed.data)) {
-        // A call that can never apply must fail here, while the model is still
-        // in the loop to fix it — not later on the user's Apply click.
-        const unqueueable = queuedWriteError(parsed.data, input.deps);
-        if (unqueueable) {
-          records.push({ ...base, status: "failed", error: unqueueable, result: unqueueable });
-          feedback[idx] = `${call.name}: FAILED - ${unqueueable}`;
-          continue;
-        }
-        records.push({ ...base, status: "pending" });
-        feedback[idx] = `${call.name}: queued for the user's confirmation (not applied yet)`;
-        continue;
+        level: input.level,
+        deps: { ...toolDeps, signal: input.signal },
+        origin,
+        signal: input.signal
+      });
+      if (outcome.kind === "aborted") {
+        return { reply: raw.trim(), toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
       }
-
-      const result = await tool.execute(call.args, input.deps);
-      if (result.ok) {
-        const undo = result.undo;
-        records.push({
-          ...base,
-          status: "executed",
-          summary: result.summary,
-          result: result.summary,
-          undo,
-          expectedUpdatedAt: expectedUpdatedAtFor({ undo }, input.deps)
-        });
-        feedback[idx] = `${call.name}: ${result.summary}`;
-      } else {
-        records.push({ ...base, status: "failed", error: result.error, result: result.error });
-        feedback[idx] = `${call.name}: FAILED - ${result.error}`;
-      }
+      if (outcome.record) records.push(outcome.record);
+      feedback[idx] = outcome.feedback;
     }
 
     const anyFailed = feedback.some((line) => / FAILED -/.test(line));
@@ -327,12 +374,20 @@ export async function runToolLoop(
       finalRaw = await (deps.generateChat ?? defaultGenerateChat)(settings, finalGenInput, input.signal);
     }
   } catch (error) {
-    if (input.signal?.aborted) return { reply: "", toolCalls: records };
+    if (input.signal?.aborted) {
+      return { reply: "", toolCalls: records, stepCount: completedSteps, terminationReason: "aborted", steered };
+    }
     // With no writes to surface there is nothing worth returning — let the
     // caller show the provider error instead of a blank reply.
     if (records.length === 0) throw error;
     finalRaw = "";
   }
   input.onStreamStep?.(MAX_STEPS, "final");
-  return { reply: finalRaw.trim(), toolCalls: records };
+  return {
+    reply: finalRaw.trim(),
+    toolCalls: records,
+    stepCount: completedSteps,
+    terminationReason: completedSteps >= MAX_STEPS ? "max_steps" : "provider_error",
+    steered
+  };
 }

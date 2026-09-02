@@ -1,31 +1,30 @@
 import { format } from "date-fns";
-import { Clock, Coffee, Minus } from "lucide-react";
+import { Check, CircleX, Clock, Coffee, Minus, Pause, Play, RotateCcw } from "lucide-react";
 import { Fragment, useState } from "react";
 import { splitEntrySecondsByDate } from "../../services/statsService";
 import { useRestStore } from "../../stores/restStore";
 import { useTaskStore } from "../../stores/taskStore";
 import { useTimerStore } from "../../stores/timerStore";
-import type { RestSession, TimeEntryWithTask } from "../../types";
+import type { TaskTimelineEventType, TimeEntryWithTask } from "../../types";
 import { resolveCategoryColor } from "../../utils/category";
 import { cn } from "../../utils/cn";
 import { toDateKey } from "../../utils/date";
 import { formatDurationCompact } from "../../utils/duration";
 import { REST_ACCENT } from "../ambient/accent";
+import { surfaceCard } from "../ui/Card";
 import { EmptyState } from "../ui/EmptyState";
 import { EntryDetailDialog } from "./EntryDetailDialog";
-
-// Ignore sub-minute slivers between back-to-back items; surface real breaks.
-const MIN_GAP_SECONDS = 60;
-
-// A merged day timeline mixes tracked work with rest. Rest is intentionally not
-// an entry: it has no task, never opens the edit dialog, and is styled as a calm
-// marker so it can be *seen* without ever reading as a task.
-type TimelineItem =
-  | { kind: "entry"; id: string; start: Date; end: Date; ongoing: boolean; entry: TimeEntryWithTask }
-  | { kind: "rest"; id: string; start: Date; end: Date; ongoing: boolean; session: RestSession };
+import {
+  buildTodayLogTimeline,
+  gapBefore,
+  getTrailingGap,
+  type TimelineGap,
+  type TimelineItem
+} from "./todayLogModel";
 
 export function TodayLog() {
   const entries = useTaskStore((state) => state.todayEntries);
+  const events = useTaskStore((state) => state.todayTimelineEvents);
   const restSessions = useRestStore((state) => state.todayRestSessions);
   const now = useTimerStore((state) => state.now);
   const today = toDateKey(now);
@@ -33,33 +32,8 @@ export function TodayLog() {
   const [detailEntryId, setDetailEntryId] = useState<string | null>(null);
   const detailEntry = entries.find((entry) => entry.id === detailEntryId) ?? null;
 
-  // Merge entries + rest into one chronological timeline (earliest → latest).
-  const timeline: TimelineItem[] = [
-    ...entries.map<TimelineItem>((entry) => ({
-      kind: "entry",
-      id: entry.id,
-      start: new Date(entry.start_at),
-      end: entry.end_at ? new Date(entry.end_at) : now,
-      ongoing: !entry.end_at,
-      entry
-    })),
-    ...restSessions.map<TimelineItem>((session) => ({
-      kind: "rest",
-      id: session.id,
-      start: new Date(session.start_at),
-      end: session.end_at ? new Date(session.end_at) : now,
-      ongoing: !session.end_at,
-      session
-    }))
-  ].sort((a, b) => a.start.getTime() - b.start.getTime());
-
-  // Untracked time between the end of one item and the start of the next.
-  const gapBefore = (index: number): number => {
-    if (index === 0) return 0;
-    const prev = timeline[index - 1];
-    const seconds = (timeline[index].start.getTime() - prev.end.getTime()) / 1000;
-    return seconds >= MIN_GAP_SECONDS ? seconds : 0;
-  };
+  const timeline = buildTodayLogTimeline(entries, restSessions, events, now);
+  const trailingGap = getTrailingGap(timeline, now);
 
   // Running total per task as of each entry, so a task worked in several
   // sessions reads as one tally advancing toward its estimate ("43m / 50m",
@@ -80,13 +54,14 @@ export function TodayLog() {
 
   return (
     <div>
-      <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Today Log
+      {/* The pane header already says "Log"; this names what the list *is*. */}
+      <div className="mb-3 text-micro font-semibold uppercase text-muted-foreground">
+        Timeline
       </div>
       {timeline.length === 0 ? (
         <EmptyState
           icon={Clock}
-          title="No time entries yet."
+          title="No timeline events yet."
           hint="Start a task to begin tracking."
           dashed
         />
@@ -94,28 +69,15 @@ export function TodayLog() {
         <ol className="relative">
           {timeline.map((item, index) => {
             const isLast = index === timeline.length - 1;
-            const gapSeconds = gapBefore(index);
+            const gap = gapBefore(timeline, index);
 
             return (
               <Fragment key={`${item.kind}-${item.id}`}>
-                {gapSeconds > 0 ? (
-                  <li className="flex items-stretch gap-3">
-                    {/* Empty time column keeps the gap aligned with the rail. */}
-                    <div className="w-11 shrink-0" aria-hidden="true" />
-                    {/* Dashed rail signals untracked time between items. */}
-                    <div className="flex w-3 shrink-0 justify-center">
-                      <span className="border-l border-dashed border-border" />
-                    </div>
-                    <div className="flex min-w-0 flex-1 items-center py-1.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-                        <Minus className="h-3 w-3" aria-hidden="true" />
-                        {formatDurationCompact(gapSeconds)} gap
-                      </span>
-                    </div>
-                  </li>
-                ) : null}
+                {gap ? <GapRow gap={gap} /> : null}
                 {item.kind === "rest" ? (
                   <RestRow item={item} now={now} isLast={isLast} />
+                ) : item.kind === "event" ? (
+                  <EventRow item={item} isLast={isLast} />
                 ) : (
                   <EntryRow
                     item={item}
@@ -129,6 +91,7 @@ export function TodayLog() {
               </Fragment>
             );
           })}
+          {trailingGap ? <GapRow gap={trailingGap} /> : null}
         </ol>
       )}
       <EntryDetailDialog
@@ -137,6 +100,58 @@ export function TodayLog() {
         onClose={() => setDetailEntryId(null)}
       />
     </div>
+  );
+}
+
+function GapRow({ gap }: { gap: TimelineGap }) {
+  const label = gap.kind === "paused" ? `Paused · ${formatDurationCompact(gap.seconds)}` : `${formatDurationCompact(gap.seconds)} gap`;
+
+  return (
+    <li className="flex items-stretch gap-3">
+      <div className="w-11 shrink-0" aria-hidden="true" />
+      <div className="flex w-3 shrink-0 justify-center">
+        <span className="border-l border-dashed border-border" />
+      </div>
+      <div className="flex min-w-0 flex-1 items-center py-1.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-2.5 py-0.5 text-micro font-medium tabular-nums text-muted-foreground">
+          <Minus className="h-3 w-3" aria-hidden="true" />
+          {label}
+        </span>
+      </div>
+    </li>
+  );
+}
+
+const EVENT_PRESENTATION: Record<TaskTimelineEventType, { label: string; Icon: typeof Play; tone: string }> = {
+  started: { label: "Started", Icon: Play, tone: "text-primary" },
+  paused: { label: "Paused", Icon: Pause, tone: "text-warning-soft-foreground" },
+  resumed: { label: "Resumed", Icon: RotateCcw, tone: "text-primary" },
+  completed: { label: "Done", Icon: Check, tone: "text-success" },
+  dropped: { label: "Dropped", Icon: CircleX, tone: "text-muted-foreground" }
+};
+
+function EventRow({ item, isLast }: { item: Extract<TimelineItem, { kind: "event" }>; isLast: boolean }) {
+  const { event, start } = item;
+  const { label, Icon, tone } = EVENT_PRESENTATION[event.event_type];
+  const dotColor = resolveCategoryColor(event.category_color);
+
+  return (
+    <li className="flex items-stretch gap-3">
+      <div className="w-11 shrink-0 pt-2 text-right tabular-nums">
+        <div className="text-xs font-semibold text-foreground">{format(start, "HH:mm")}</div>
+      </div>
+      <div className="flex w-3 shrink-0 flex-col items-center">
+        <span className="relative mt-2.5 inline-flex h-3 w-3 shrink-0 rounded-full ring-2 ring-surface" style={{ backgroundColor: dotColor }} />
+        {!isLast ? <span className="w-px flex-1 bg-border" /> : null}
+      </div>
+      <div className="flex min-w-0 flex-1 items-center py-1.5">
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-micro font-medium">
+          <Icon className={cn("h-3 w-3 shrink-0", tone)} aria-hidden="true" />
+          <span className={tone}>{label}</span>
+          <span className="truncate text-muted-foreground">{event.task_title}</span>
+        </span>
+      </div>
+    </li>
   );
 }
 
@@ -169,7 +184,7 @@ function EntryRow({
       {/* Time anchor */}
       <div className="w-11 shrink-0 pt-3 text-right tabular-nums">
         <div className="text-xs font-semibold text-foreground">{format(start, "HH:mm")}</div>
-        <div className="text-[10px] leading-tight text-muted-foreground">
+        <div className="text-micro leading-tight text-muted-foreground">
           {ongoing ? "now" : format(end, "HH:mm")}
         </div>
       </div>
@@ -179,7 +194,7 @@ function EntryRow({
         <span className="relative mt-3 flex h-3 w-3 shrink-0 items-center justify-center">
           {ongoing ? (
             <span
-              className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-50"
+              className="absolute inline-flex h-full w-full rounded-full opacity-50 motion-safe:animate-ping"
               style={{ backgroundColor: dotColor }}
             />
           ) : null}
@@ -196,10 +211,10 @@ function EntryRow({
         type="button"
         onClick={onOpen}
         className={cn(
-          "mb-2 min-w-0 flex-1 rounded-xl border bg-surface p-3 text-left shadow-card",
-          "transition-[border-color,box-shadow] duration-fast hover:border-border-strong",
-          "focus-visible:outline-none focus-visible:shadow-ring",
-          ongoing ? "border-primary/40 ring-1 ring-primary/10" : "border-border"
+          surfaceCard,
+          "mb-2 min-w-0 flex-1 p-3 text-left outline-none",
+          "transition-[border-color,box-shadow] duration-fast hover:border-border-strong hover:shadow-md",
+          ongoing && "border-primary/40 ring-1 ring-primary/10"
         )}
       >
         <div className="flex items-start justify-between gap-3">
@@ -207,7 +222,7 @@ function EntryRow({
             <div className="truncate text-sm font-medium text-foreground">{entry.task_title}</div>
             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
               <span
-                className="h-2 w-2 shrink-0 rounded-full ring-1 ring-inset ring-black/10"
+                className="h-2 w-2 shrink-0 rounded-full ring-1 ring-inset ring-black/10 dark:ring-white/20"
                 style={{ backgroundColor: dotColor }}
                 aria-hidden="true"
               />
@@ -220,7 +235,7 @@ function EntryRow({
             </div>
             {estimateSeconds > 0 ? (
               <div
-                title="Time on this task today vs. its estimate"
+                aria-label="Time on this task today vs. its estimate"
                 className={cn(
                   "mt-0.5 text-xs tabular-nums",
                   overEstimate
@@ -273,7 +288,7 @@ function RestRow({
         <span className="relative mt-2.5 flex h-3 w-3 shrink-0 items-center justify-center">
           {ongoing ? (
             <span
-              className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-50"
+              className="absolute inline-flex h-full w-full rounded-full opacity-50 motion-safe:animate-ping"
               style={{ backgroundColor: accent }}
             />
           ) : null}
@@ -287,7 +302,7 @@ function RestRow({
 
       <div className="flex min-w-0 flex-1 items-center py-1.5">
         <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium tabular-nums"
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-micro font-medium tabular-nums"
           style={{
             color: accent,
             backgroundColor: `hsl(${REST_ACCENT} / 0.12)`,

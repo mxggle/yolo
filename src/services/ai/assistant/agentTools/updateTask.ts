@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Task, TaskStatus, UpdateTaskInput } from "../../../../types";
+import { formatDurationCompact } from "../../../../utils/duration";
 import { HHMM_RE, resolveCategoryId, resolveDueDate, snapshot } from "./helpers";
 import { requireTask } from "./taskRef";
 import type { AgentTool, AgentToolDeps, ToolResult } from "./types";
@@ -67,6 +68,13 @@ export const updateTaskTool: AgentTool = {
     const parsed = schema.safeParse(rawArgs);
     return parsed.success && parsed.data.status === "dropped";
   },
+  // Any lifecycle transition can touch task rows, focus entries, and timeline
+  // events. Until those commands expose a composite transaction/undo contract,
+  // Auto must surface a confirmation card instead of applying them silently.
+  confirmInAutoFor: (rawArgs) => {
+    const parsed = schema.safeParse(rawArgs);
+    return parsed.success && parsed.data.status !== undefined;
+  },
   description:
     'Change one or more fields of an existing task: title, description, category, priority, estimated_minutes, due_date, planned_start_time/planned_end_time ("HH:mm"), or status. Use this to recategorize, re-estimate, reschedule the day, or shift start/end times. A status change runs the same lifecycle as start/pause/complete/drop (closing open timers, stamping completion).',
   paramsHint:
@@ -82,8 +90,50 @@ export const updateTaskTool: AgentTool = {
       checkTime(args.planned_start_time, "planned_start_time");
       checkTime(args.planned_end_time, "planned_end_time");
 
+      const statusChange = args.status !== undefined && args.status !== task.status ? args.status : undefined;
+      const fieldKeys = [
+        "title",
+        "description",
+        "category",
+        "priority",
+        "estimated_minutes",
+        "due_date",
+        "planned_start_time",
+        "planned_end_time"
+      ] as const;
+      const hasFieldChanges = fieldKeys.some((key) => args[key] !== undefined);
+      if (statusChange && hasFieldChanges) {
+        return {
+          ok: false,
+          error: "Change status in a separate call from field edits so the operation cannot partially apply"
+        };
+      }
+      if (statusChange) {
+        if (deps.signal?.aborted) return { ok: false, error: "aborted" };
+        const transition = await applyStatusChange(deps, task, statusChange);
+        if (!transition.ok) return { ok: false, error: transition.error ?? "status change failed" };
+        // Lifecycle commands do not advertise Undo until time-entry/timeline
+        // changes can be reversed as one composite transaction.
+        return { ok: true, summary: `Updated "${task.title}": status ${statusChange}` };
+      }
+
       const changes: UpdateTaskInput = {};
       const parts: string[] = [];
+      let adjustedEstimate: string | undefined;
+
+      // Estimates are total planned time, so they may not be reduced below
+      // time already recorded. Keep the store's validation as the final
+      // defense, but normalize assistant proposals here so queued cards and
+      // retryable writes do not fail after the user approves them.
+      let estimate = args.estimated_minutes;
+      if (estimate !== undefined && deps.store.getTaskDurationSeconds) {
+        const elapsedSeconds = await deps.store.getTaskDurationSeconds(task.id);
+        const minimumEstimate = Math.max(1, Math.ceil(elapsedSeconds / 60));
+        if (estimate < minimumEstimate) {
+          estimate = minimumEstimate;
+          adjustedEstimate = `est ${estimate}m (at least ${formatDurationCompact(elapsedSeconds)} already spent)`;
+        }
+      }
 
       if (args.title !== undefined) {
         changes.title = args.title;
@@ -97,9 +147,9 @@ export const updateTaskTool: AgentTool = {
         changes.priority = args.priority;
         parts.push(`priority ${args.priority}`);
       }
-      if (args.estimated_minutes !== undefined) {
-        changes.estimated_minutes = args.estimated_minutes;
-        parts.push(`est ${args.estimated_minutes}m`);
+      if (estimate !== undefined) {
+        changes.estimated_minutes = estimate;
+        parts.push(adjustedEstimate ?? `est ${estimate}m`);
       }
       if (args.due_date !== undefined) {
         changes.due_date = resolveDueDate(deps, args.due_date);
@@ -119,23 +169,13 @@ export const updateTaskTool: AgentTool = {
         parts.push("category");
       }
 
-      const statusChange = args.status !== undefined && args.status !== task.status ? args.status : undefined;
-      if (parts.length === 0 && !statusChange) return { ok: false, error: "Provide at least one field to change" };
+      if (parts.length === 0) return { ok: false, error: "Provide at least one field to change" };
 
       const before = snapshot(task);
 
-      // Field edits go through the plain update; the status transition is routed
-      // through its lifecycle method afterwards so both end up applied.
-      if (parts.length > 0) {
-        const result = await deps.store.updateTask(task.id, changes);
-        if (!result.ok) return { ok: false, error: result.message ?? "update failed" };
-      }
-
-      if (statusChange) {
-        const transition = await applyStatusChange(deps, task, statusChange);
-        if (!transition.ok) return { ok: false, error: transition.error ?? "status change failed" };
-        parts.push(`status ${statusChange}`);
-      }
+      if (deps.signal?.aborted) return { ok: false, error: "aborted" };
+      const result = await deps.store.updateTask(task.id, changes);
+      if (!result.ok) return { ok: false, error: result.message ?? "update failed" };
 
       return {
         ok: true,

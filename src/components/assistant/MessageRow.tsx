@@ -52,7 +52,7 @@ function AssistantRow({ message, isStreaming }: { message: ChatMessage; isStream
     <div className="group relative flex gap-2.5">
       <div className="flex flex-col items-center gap-1">
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Sparkles className="h-3 w-3" />
+          <Sparkles className="h-3 w-3" aria-hidden="true" />
         </span>
         <span className="text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
           {formatTime(message.createdAt)}
@@ -60,13 +60,21 @@ function AssistantRow({ message, isStreaming }: { message: ChatMessage; isStream
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {/* An agent-initiated message (W7) says so, once, quietly. Deliberately
+            un-animated: arriving unasked is already an interruption, and the
+            thread has no entrance motion for it to stack on top of. */}
+        {message.origin === "trigger" && message.triggerLabel ? (
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {message.triggerLabel}
+          </p>
+        ) : null}
         <div className="text-sm leading-relaxed text-foreground">
           <Markdown content={displayContent} />
-          {isStreaming ? (
+          {isStreaming && displayContent.trim().length > 0 ? (
             <span
               data-streaming-caret
               aria-hidden="true"
-              className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 animate-pulse bg-primary align-middle"
+              className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 bg-primary align-middle motion-safe:animate-pulse"
             />
           ) : null}
         </div>
@@ -97,13 +105,13 @@ function AssistantRow({ message, isStreaming }: { message: ChatMessage; isStream
         ) : null}
       </div>
 
-      <div className="absolute -top-1 right-0 flex gap-0.5 rounded-md bg-background/80 p-0.5 opacity-0 shadow-xs backdrop-blur-sm transition-opacity group-hover:opacity-100">
-        <IconButton icon={Copy} label="Copy" variant="ghost" size="sm" onClick={() => void copy()} />
+      <div className="absolute -top-1 right-0 flex gap-0.5 rounded-md border border-border bg-background/90 p-0.5 opacity-0 shadow-xs backdrop-blur-sm transition-opacity duration-fast focus-within:opacity-100 group-hover:opacity-100">
+        <IconButton icon={Copy} label="Copy" variant="ghost" size="xs" onClick={() => void copy()} />
         <IconButton
           icon={RotateCcw}
           label="Regenerate"
           variant="ghost"
-          size="sm"
+          size="xs"
           disabled={!canRegenerate}
           onClick={() => void regenerateLast()}
         />
@@ -138,12 +146,12 @@ function UserRow({ message }: { message: ChatMessage }) {
         icon={Pencil}
         label="Edit"
         variant="ghost"
-        size="sm"
+        size="xs"
         disabled={status !== "idle"}
         onClick={() => setEditing(true)}
-        className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+        className="shrink-0 opacity-0 transition-opacity duration-fast focus-visible:opacity-100 group-hover:opacity-100"
       />
-      <div className="max-w-[85%] rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-foreground">
+      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-sm leading-relaxed text-foreground">
         {message.content}
       </div>
     </div>

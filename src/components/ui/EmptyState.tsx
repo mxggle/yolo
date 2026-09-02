@@ -32,8 +32,8 @@ export function EmptyState({
       )}
     >
       {Icon ? (
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-b from-surface to-muted/60 text-muted-foreground shadow-sm ring-1 ring-inset ring-border">
-          <Icon className="h-6 w-6" strokeWidth={1.75} />
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-surface-2 text-muted-foreground shadow-xs ring-1 ring-inset ring-border">
+          <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
         </div>
       ) : null}
       <div className="text-sm font-semibold text-foreground">{title}</div>

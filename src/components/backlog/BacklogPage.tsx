@@ -26,6 +26,7 @@ import { BacklogTaskTable } from "./BacklogTable";
 import { BacklogTaskItem } from "./BacklogTaskItem";
 import { BacklogToolbar } from "./BacklogToolbar";
 import { useBacklogViewPrefs } from "./useBacklogViewPrefs";
+import { surfaceCard } from "../ui/Card";
 
 export function BacklogPage() {
   const backlogTasks = useTaskStore((state) => state.backlogTasks);
@@ -188,10 +189,10 @@ function BacklogGroupSection({
           {group.color !== undefined ? (
             <CategoryDot color={group.color} />
           ) : null}
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <h2 className="text-micro font-semibold uppercase text-muted-foreground">
             {group.label}
           </h2>
-          <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
+          <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-muted px-1.5 text-micro font-semibold tabular-nums text-muted-foreground">
             {group.tasks.length}
           </span>
         </div>
@@ -210,7 +211,7 @@ function BacklogGroupSection({
           </AnimatePresence>
         </div>
       ) : (
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface shadow-card">
+        <div className={`divide-y divide-border overflow-hidden ${surfaceCard}`}>
           <AnimatePresence initial={false}>
             {group.tasks.map((task) => (
               <AnimatedListItem key={task.id}>

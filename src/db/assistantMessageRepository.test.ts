@@ -61,6 +61,24 @@ describe("assistantMessageRepository", () => {
     expect(mocks.execute.mock.calls[0][1][3]).toBeNull();
   });
 
+  it("updates persisted tool-card state without rewriting content", async () => {
+    await assistantMessageRepository.updateToolCalls("m1", [
+      {
+        id: "tc1",
+        name: "update_task",
+        args: { task_id: "t1" },
+        category: "write",
+        destructive: false,
+        summary: "Updated",
+        status: "reverted"
+      }
+    ]);
+    expect(mocks.execute).toHaveBeenCalledWith(
+      "UPDATE assistant_messages SET actions = $1 WHERE id = $2",
+      [expect.stringContaining('"status":"reverted"'), "m1"]
+    );
+  });
+
   it("getBySession scopes the query to one session", async () => {
     mocks.select.mockResolvedValue([
       { id: "m2", role: "assistant", content: "b", actions: null, created_at: "2026-06-20T10:01:00.000Z", session_id: "ses1" },

@@ -56,6 +56,12 @@ export const assistantMessageRepository = {
     );
   },
 
+  /** Persist approval/undo card state without rewriting the message body. */
+  async updateToolCalls(id: string, toolCalls: ToolCallRecord[]): Promise<void> {
+    const db = await getDatabase();
+    await db.execute("UPDATE assistant_messages SET actions = $1 WHERE id = $2", [JSON.stringify(toolCalls), id]);
+  },
+
   /**
    * The most recent `limit` messages across ALL sessions, oldest-first. Backs
    * cross-session recall — intentionally session-agnostic.

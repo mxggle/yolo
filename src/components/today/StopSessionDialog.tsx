@@ -167,14 +167,14 @@ export function StopSessionDialog({
               variant="secondary"
               onClick={() => void save("paused")}
               disabled={!completionRateValid || saving}
-              loading={saving}
             >
               Save &amp; pause
             </Button>
           ) : null}
           <Button
             type="submit"
-            disabled={!completionRateValid || saving}
+            loading={saving}
+            disabled={!completionRateValid}
           >
             Mark as done
           </Button>

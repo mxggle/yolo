@@ -7,6 +7,7 @@ import { CLOCKS, normalizeClockId } from "../today/clocks/registry";
 import { normalizeAmbientSounds, SOUNDS } from "../../services/ambient/sounds";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { cn } from "../../utils/cn";
+import { Tooltip } from "../ui/Tooltip";
 
 /**
  * Atmosphere controls for a focus session: a clock-face picker, a scene
@@ -47,36 +48,40 @@ export function AmbientControls({
 
   return (
     <Popover.Root>
-      <Popover.Trigger asChild>
-        <button
-          type="button"
-          aria-label="Focus style: clock, scene & sound"
-          title="Focus style: clock, scene & sound"
-          className={cn(
-            "relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:shadow-ring",
-            active && "text-primary",
-            triggerClassName
-          )}
-        >
-          <Waves className="h-4 w-4" />
-          {active ? (
-            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" />
-          ) : null}
-        </button>
-      </Popover.Trigger>
+      <Tooltip content="Focus style: clock, scene & sound" side="top">
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Focus style: clock, scene & sound"
+            className={cn(
+              "relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:shadow-ring",
+              active && "text-primary",
+              triggerClassName
+            )}
+          >
+            <Waves className="h-4 w-4" aria-hidden="true" />
+            {active ? (
+              <span
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"
+                aria-hidden="true"
+              />
+            ) : null}
+          </button>
+        </Popover.Trigger>
+      </Tooltip>
 
       <Popover.Portal>
         <Popover.Content
           align={align}
           sideOffset={8}
-          className="z-[60] w-72 focus-visible:outline-none"
+          className="z-[60] w-80 max-w-[calc(100vw-1.5rem)]"
           asChild
         >
           <motion.div
             initial={reduce ? false : { opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.16, ease: "easeOut" }}
-            className="rounded-xl border border-border bg-surface p-3 shadow-card"
+            className="max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl border border-border bg-surface p-3 shadow-card"
           >
             {/* Clock face */}
             <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -98,7 +103,7 @@ export function AmbientControls({
             <p className="px-1 pb-1.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Scene
             </p>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-5 gap-1.5">
               <SceneChip
                 label="None"
                 icon={Ban}

@@ -32,9 +32,24 @@ principle: **numbers are computed deterministically in TypeScript and only
 
 The user supplies their own API key; there is no Yolo-hosted inference.
 
-- **Providers:** `anthropic` (default, `claude-opus-4-8`), `openai` (`gpt-5.1`),
-  `gemini` (`gemini-2.5-flash`), `custom` (any OpenAI-compatible base URL, e.g.
-  Ollama). Defaults in `DEFAULT_MODELS` ([providers.ts:44](../src/services/ai/providers.ts)).
+- **Provider catalog:** one table
+  ([providerCatalog.ts](../src/services/ai/providerCatalog.ts)) holds every
+  provider — Claude, OpenAI, Gemini, OpenRouter, DeepSeek, Moonshot, Zhipu,
+  Qwen, Groq, Mistral, xAI, Ollama, LM Studio, custom — with its protocol
+  `kind`, base URL, default model, key console and whether it needs a key at
+  all. Adding an OpenAI-compatible vendor is a single entry: the builders switch
+  on `kind`, never on the provider id.
+- **Model discovery:** [modelDirectory.ts](../src/services/ai/modelDirectory.ts)
+  fetches the provider's own list (`GET /models`, Gemini filtered to
+  `generateContent`) so users pick a model instead of typing an id; a free-typed
+  id is still accepted for endpoints that advertise nothing.
+- **Auth:** a pasted key, or one-click OAuth (PKCE) where the provider offers it
+  — OpenRouter today. The authorization code comes back on a loopback port
+  opened by Rust ([oauth.rs](../src-tauri/src/oauth.rs)), which works in dev and
+  in the bundled app without registering a URL scheme.
+- **Credentials are per provider:** switching providers stashes the outgoing
+  one's key/model/base URL and restores the incoming one's
+  ([providerProfiles.ts](../src/services/ai/providerProfiles.ts)).
 - **Two call shapes**, both pure request-builders + response-parsers:
   - `buildAiRequest` / `generateText` — **one-shot** (system + single prompt). Used by the debrief.
   - `buildChatRequest` / `generateChat` — **multi-turn** (system + message history). Used by the assistant.
@@ -42,13 +57,18 @@ The user supplies their own API key; there is no Yolo-hosted inference.
   (`@tauri-apps/plugin-http`), i.e. from Rust, so provider APIs that reject
   browser-origin requests still work ([chatClient.ts:1](../src/services/ai/chatClient.ts)).
 - **Error mapping:** 401/403 → "check your key", 429 → "rate-limited", else a
-  generic HTTP error; empty completions throw. No streaming — one round-trip per call.
+  generic HTTP error; empty completions throw. Assistant calls stream and every
+  request has a composed 60-second deadline plus user cancellation.
 
 ```
-providers.ts        buildAiRequest / buildChatRequest  (pure, per-provider)
+providerCatalog.ts  PROVIDERS table (id → kind, base URL, default model)
+providers.ts        buildAiRequest / buildChatRequest  (pure, per-protocol)
                     parseAiResponse / extractErrorMessage (pure)
 aiClient.ts         generateText()  — one-shot,  hasAiKey()
 chatClient.ts       generateChat()  — multi-turn
+modelDirectory.ts   listModels()    — the picker's options, cached per key
+connectionCheck.ts  testConnection()— smallest real turn, for Settings
+oauth.ts            connectOpenRouter() — PKCE, loopback callback
 ```
 
 ---
@@ -113,7 +133,9 @@ The model may emit:
 {"tool_calls":[{"name":"update_task","args":{"task_id":"t1","planned_start_time":"09:30"}}]}
 ```
 
-`runToolLoop` validates args at the boundary. Invalid tools/args are fed back as
+`ToolExecutor` is the single validation/permission/execution boundary used by
+direct calls, PTC host calls, and confirmation-card Apply. `runToolLoop` schedules
+reads concurrently and writes sequentially through it. Invalid tools/args are fed back as
 tool-result errors; one bad call does not crash the turn. Write calls are gated by
 the user's **Assistant autonomy** setting (`PermissionLevel`):
 
@@ -121,12 +143,14 @@ the user's **Assistant autonomy** setting (`PermissionLevel`):
 |---|---|
 | `plan` | Reads run; every write is queued as a pending card. |
 | `ask` | Reads run; every write is queued as a pending card. |
-| `auto` | Reversible writes execute immediately; destructive writes are queued for confirmation. |
+| `auto` | Fully reversible single-entity writes execute immediately; destructive or incomplete-undo lifecycle writes are queued for confirmation. |
 
 Destructiveness is per-call, not just per-tool: a tool may expose `destructiveFor(args)`
 so that, e.g., `update_task` with `status: "dropped"` is gated exactly like `drop_task`
 instead of slipping through `auto` mode. The JSON loop and the PTC sandbox share the
-same `isDestructive` / `needsConfirm` gate.
+same `isDestructive` / `needsConfirm` gate. `start_task`, `pause_task`,
+`complete_task`, and `move_to_backlog` currently require a card in Auto because
+they can touch focus entries/timeline rows and do not yet expose a composite undo.
 
 All write results are stored as `ToolCallRecord`s with status
 `executed` / `pending` / `failed` / `reverted` / `dismissed`.
@@ -136,10 +160,11 @@ All write results are stored as `ToolCallRecord`s with status
 Write tools return an inverse `UndoOp`:
 
 - created tasks return `{ kind: "delete_task", taskId }`;
-- edits and state changes return `{ kind: "restore_task", taskId, before }`. The
+- ordinary field edits return `{ kind: "restore_task", taskId, before }`. The
   `before` snapshot includes the lifecycle timestamps (`completed_at`/`dropped_at`)
   so reverting a done/dropped task clears its stamp instead of leaving it stale.
-  (Reopening a closed time entry is out of scope — revert is a best-effort field restore.)
+  Lifecycle operations do not advertise Undo until every affected task, time
+  entry, and timeline event can be reversed together; they require confirmation instead.
 
 Executed reversible calls render with a **Revert** control. Reverting checks
 `expectedUpdatedAt`; if the task changed since the assistant edit, the user must
@@ -190,6 +215,8 @@ say so rather than fabricating a task.
 live `steps`, and session-cached `insights`/`history`. Messages persist via
 `assistantMessageRepository` (last `HISTORY_LIMIT = 40` restored on launch).
 The existing `assistant_messages.actions` JSON column now stores `toolCalls`.
+Apply/Revert/Dismiss transitions update that JSON immediately, so approval state
+survives restart.
 Legacy action-shaped payloads are ignored on hydrate. **Restored pending tool
 calls are downgraded to `dismissed`** because they reference a day state that
 may have changed
@@ -212,11 +239,12 @@ ones each turn. Code lives in [`assistant/memory/`](../src/services/ai/assistant
 (pure cores) plus [`assistantMemoryRepository`](../src/db/assistantMemoryRepository.ts) and
 the `assistant_memory` table.
 
-- **Pre-turn (recall):** `assistantStore` loads active memories (session-cached like
+- **Pre-turn (recall):** when `assistantMemoryEnabled` is on, `assistantStore` loads active memories (session-cached like
   insights), `rankMemories` picks the top-`MEMORY_INJECT_K` (8) for the user's message —
   deterministically in TS, like the read tools — and they ride into the prompt via
   `AssistantContext.learnedMemories` → `renderMemoryBlock`. The block sits beside the static
   "About me"; both are kept (additive: no memories ⇒ prompt byte-identical to before).
+- When the toggle is off, neither memories nor learned skills enter the prompt.
 - **Post-turn (review):** after the turn settles, a **debounced**
   (`MEMORY_REVIEW_DEBOUNCE_MS = 1500`) background pass runs — but only if
   `assistantMemoryEnabled` and `reviewGate.shouldReview` passes (skips trivial acks).
@@ -239,12 +267,15 @@ call whose `code` is a small JavaScript program that calls the other tools as as
 functions and loops/branches over the results (e.g. *"shift every task 30 min"* →
 `const t = await list_tasks(...); for (...) await update_task(...)`). The program runs
 in a sandboxed QuickJS VM ([`ptc/sandbox.ts`](../src/services/ai/assistant/ptc/sandbox.ts),
-`quickjs-emscripten`): wall-clock timeout, max-call cap, `AbortSignal` honored, **no host
+`quickjs-emscripten`): wall-clock timeout, max-call cap, source/output/heap/stack
+budgets, `AbortSignal` propagated to host calls, **no host
 network/filesystem access**. [`ptc/registryBridge.ts`](../src/services/ai/assistant/ptc/registryBridge.ts)
 adapts the live registry into sandbox host functions so **writes obey the same permission
-gate and record the same reversible `UndoOp`s** as direct calls; deferred writes return a
+gate and records** as direct calls; deferred writes return a
 "queued" sentinel so the program can continue. `runToolLoop` feeds the program's return
-value, logs, and per-call results back to the model. If the WASM fails to load, the loop
+value, bounded logs, and per-call results back to the model. A timeout reports
+`partialEffects` when a host call already started; it never claims transactionality.
+If the WASM fails to load, the loop
 degrades gracefully (captured error → the model falls back to one-call-at-a-time JSON).
 
 ### 3.10 Learned skills (the procedural-memory pillar)
@@ -279,9 +310,11 @@ A separate, **one-shot** AI surface (not part of the assistant loop).
 - **Determinism & caching:** temperature 0.2; `debriefInputHash` (djb2) fingerprints
   *exactly* what the model sees, so the My Day page can tell whether regenerating
   would produce anything new. Saved via `debriefRepository`.
-- **Auto-scheduler** ([debriefRunner.ts](../src/services/ai/debriefRunner.ts)):
-  `shouldRunAutoDebrief` is a pure gate — fire once per day, at/after
-  `debriefAutoTime`, only with a key, entries, and not already generated/attempted.
+- **Auto-scheduler:** the schedule is now one of the five trigger gates
+  ([eveningDebrief.ts](../src/services/ai/assistant/triggers/eveningDebrief.ts)) —
+  fire once per day, at/after `debriefAutoTime`, only with a key, entries, and
+  not already generated. `debriefRunner.runTodayDebrief` remains the effect it
+  fires; `debriefAutoEnabled` still owns whether it runs at all.
 
 ---
 
@@ -307,9 +340,10 @@ power the `get_calibration` read tool — the LLM only *narrates* the numbers.
 ## 6. MCP Server (`mcp/`)
 
 A standalone Model Context Protocol server (better-sqlite3) that lets **external**
-agents work on the **same** `yolo.db`. Writes go through the same session rules as
-the app (one focus at a time, auto-pause on switch, sub-30s blocks discarded), so
-agent actions are indistinguishable from the user's.
+agents work on the **same** `yolo.db`. Its session service applies lifecycle writes
+inside a transaction and mirrors the app's current rules: one focus at a time,
+auto-pause on switch, every resume starts a new time block, short blocks are
+preserved, and lifecycle changes append timeline events.
 
 - **Read tools:** `list_tasks`, `get_task`, `list_time_entries`, `daily_summary`, `list_categories`.
 - **Write tools:** `add_task`, `update_task`, `start_task`, `pause_task`, `complete_task`, `drop_task`.
@@ -327,13 +361,14 @@ agent actions are indistinguishable from the user's.
 
 | Field | Purpose |
 |---|---|
-| `aiProvider` / `aiApiKey` / `aiModel` / `aiBaseUrl` | provider selection (BYO key) |
+| `aiProvider` / `aiApiKey` / `aiModel` / `aiBaseUrl` | active provider (BYO key) |
+| `aiProviderProfiles` | per-provider credentials kept across switches |
 | `aiLanguage` | AI output language (empty → model decides) |
 | `assistantName` | display name; the Soul answers to it |
 | `assistantSoul` | custom identity markdown (empty → `DEFAULT_SOUL`) |
 | `assistantProfile` | free-text "About me" read every turn |
 | `assistantPermissionLevel` | autonomy level: `plan`, `ask`, or `auto` |
-| `assistantMemoryEnabled` / `assistantMemoryModel` | durable memory review gate and optional review model override |
+| `assistantMemoryEnabled` / `assistantMemoryModel` | gates both memory/skill recall and post-turn learning; optional review model override |
 | `dailyFocusTargetMinutes` | drives the day briefing / overcommit logic (default 240) |
 | `debriefAutoEnabled` / `debriefAutoTime` | auto-debrief schedule (default off, 23:00) |
 
@@ -342,6 +377,7 @@ Edited in **Settings → AI** (`src/components/settings/SettingsPage.tsx`).
 ---
 
 ## 8. Invariants & design principles
+
 
 1. **Deterministic math, narrated by the LLM.** Every number (calibration,
    briefing, stats) is computed in TS. The model never sees raw rows to total.
@@ -356,6 +392,60 @@ Edited in **Settings → AI** (`src/components/settings/SettingsPage.tsx`).
    registry, permission checks, revert logic, and retrospective math are injectable;
    DB/network live at named seams (`chatClient`, `loadHistory`, `*Repository`).
 6. **Many small files.** One concern per file; registries make capabilities additive.
+7. **Cancellation reaches the side-effect boundary.** Request deadlines and user
+   aborts propagate through provider streaming, the tool loop, PTC host calls, and
+   the shared executor; writes re-check the signal immediately before mutation.
+8. **Telemetry is content-free.** The local ring buffer stores only provider/model,
+   permission, duration, step/termination metadata, and aggregate tool statuses —
+   never prompts, task content, arguments, API keys, or raw tool results.
+9. **View intent is derived from tool calls, never declared by the model.** The
+   canvas destination after a turn is computed in TS from the `ToolCallRecord`s that
+   already happened ([viewIntent.ts](../src/services/ai/assistant/viewIntent.ts)) —
+   same root as invariant 1. It costs the prompt zero tokens, cannot be
+   hallucinated, and is unit-testable. `null` ("don't move the canvas") is a
+   first-class outcome.
+10. **Unconfirmed writes exist only as a projection.** `projectPending`
+   ([pendingOverlay.ts](../src/services/ai/assistant/pendingOverlay.ts)) renders what
+   *would* happen; it never touches the database, and Apply stays the single path to
+   persistence. Projected rows carry `pending:<callId>` ids and empty timestamps so a
+   leak into code expecting a stored row fails loudly instead of addressing the wrong
+   task. Ghost rows and real data must stay strictly layered or revert semantics rot.
+11. **Agent-initiated runs are capped at `ask`.** No setting raises it: an
+   automatic write while the user is absent is a one-way door on trust. The five
+   pure gates in [`triggers/`](../src/services/ai/assistant/triggers) decide
+   *whether* the agent speaks unprompted; `RunOrigin` decides what it may then
+   do. Enforcement lives at the executor boundary
+   ([origin.ts](../src/services/ai/assistant/agentTools/origin.ts) →
+   [executor.ts](../src/services/ai/assistant/agentTools/executor.ts)), not in
+   the caller: `origin` rides on `AgentToolDeps`, so every write in the app —
+   loop, PTC program, confirmation card — passes one clamp
+   (`effectivePermissionLevel`) that reduces `auto` to `ask`, and one that
+   refuses `forceExecute` for a run nobody clicked. A triggered run therefore
+   queues confirmation cards rather than writing, whatever level the user set.
+12. **The system prompt's stable prefix ordering is fixed.** Soul → contract → tool
+   catalog first; volatile content (current time, today's tasks, briefing, retro)
+   appended at the tail only. This is the precondition for prompt caching — moving
+   volatile material earlier makes every turn miss the cache.
+14. **Presence follows the product's rhythm, not the agent's importance.** Yolo's
+   beat is *plan the day, run one focus, review the truth*, and the middle beat is
+   most of the day. The agent's **reach** is permanent — an always-ready input on
+   the canvas (`AgentBar`), no launcher, no ceremony — while its **surface** is
+   summoned. A docked conversation column charged the most-used surface a third of
+   its width for the least-frequent one; that is the shape this invariant exists to
+   prevent. The same rule sets trigger defaults: triggers at a day's boundaries
+   ship on, triggers that fire inside a focus are opt-in. And it sets navigation:
+   the sidebar names the three beats rather than listing pages, so the shell reads
+   as a rhythm instead of a file drawer. The rule cuts both ways: promoting the
+   running timer to the `NowBar` made it glanceable everywhere but removed the
+   middle rung of *glanceable → in a session → immersive*, so Today mounts the
+   focus stage (clock face, ambient scene) while a session runs and nothing when
+   none does. Reach is permanent; a **stage is earned by state**, not by page.
+13. **Compaction never blocks a turn.** The rolling context summary
+   ([compaction.ts](../src/services/ai/assistant/compaction.ts),
+   [runContextSummary.ts](../src/services/ai/assistant/runContextSummary.ts)) is
+   debounced and fire-and-forget on the aux lane; a missing or failed summary degrades
+   to plain truncation. Same discipline as memory and skill review — a helper failing
+   must never take down the main path.
 
 ---
 
@@ -365,7 +455,9 @@ Edited in **Settings → AI** (`src/components/settings/SettingsPage.tsx`).
 1. Add a focused tool file under
    [`agentTools/`](../src/services/ai/assistant/agentTools/) and export an `AgentTool`.
 2. Register it in [`agentTools/registry.ts`](../src/services/ai/assistant/agentTools/registry.ts).
-3. For writes, set the correct `permission`, `mutation`, and undo metadata.
+3. For writes, declare destructiveness/Auto-confirmation policy and return an
+   `UndoOp` only when the whole mutation can be reversed atomically. The shared
+   `ToolExecutor` enforces the policy for JSON-loop, PTC, and confirmation-card calls.
 4. If it needs a new store operation, extend `AgentTaskStore` and the real
    `taskStore` adapter.
 5. Add unit tests for validation, permission behavior, execution, and prompt catalog text.
@@ -396,21 +488,24 @@ src/services/ai/
   chatClient.ts           generateChat (multi-turn)
   languages.ts            AI output language options
   debriefService.ts       debrief prompt + generateDebrief + input hash
-  debriefRunner.ts        auto-debrief gate + runDebrief
+  debriefRunner.ts        runDebrief / runTodayDebrief (the debrief effect)
   assistant/
     types.ts              AssistantContext + persisted ChatMessage shape
     contextBuilder.ts     taskStore snapshot → AssistantContext
     soul.ts               product preamble + DEFAULT_SOUL + buildSoulBlock
     systemPrompt.ts       full system prompt composition
     responseParser.ts     parseToolCalls from JSON tool-call envelopes
-    toolLoop.ts           JSON tool-call loop, permission gating, MAX_STEPS
+    toolLoop.ts           JSON tool-call loop, permission gating, MAX_STEPS,
+                          step-boundary steering (onCheckInterrupt)
     assistantRunner.ts    context/prompt assembly → runToolLoop
     agentTools/
       types.ts            AgentTool, ToolCallRecord, AgentTaskStore
       registry.ts         AGENT_TOOLS + renderToolCatalog
       permissions.ts      plan/ask/auto write gating
+      origin.ts           RunOrigin + the `ask` ceiling for triggered runs
       revert.ts           session undo + drift detection
       *.ts                one read/write tool per file
+    triggers/             five pure gates + selection policy (dedupe, daily cap)
     dayBriefing.ts        deterministic day-load snapshot
     recallHistory.ts      reflections window for the recall tool
     briefingSummary.ts    briefing → banner copy

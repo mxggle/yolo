@@ -1,4 +1,5 @@
 import { cn } from "../../utils/cn";
+import { surfaceCard } from "./Card";
 
 type SkeletonProps = {
   className?: string;
@@ -20,7 +21,7 @@ export function Skeleton({ className }: SkeletonProps) {
 
 export function SkeletonCard() {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-card">
+    <div className={cn(surfaceCard, "p-4")}>
       <div className="flex items-center gap-3">
         <Skeleton className="h-9 w-9 rounded-lg" />
         <div className="flex-1 space-y-2">

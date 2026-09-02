@@ -9,7 +9,17 @@ import type { CreateTaskInput, TaskPriority } from "../../types";
 import { toDateKey } from "../../utils/date";
 import { parseEstimateMinutes } from "../../utils/duration";
 import { Button } from "../ui/Button";
-import { Field, Input, Select } from "../ui/Field";
+import { surfaceCard } from "../ui/Card";
+import { CategoryDot } from "../ui/CategoryDot";
+import { DateField } from "../ui/DateField";
+import { Field, Input } from "../ui/Field";
+import { SelectMenu, type SelectOption } from "../ui/SelectMenu";
+
+const PRIORITY_OPTIONS: SelectOption<TaskPriority>[] = [
+  { value: "high", label: "High" },
+  { value: "medium", label: "Medium" },
+  { value: "low", label: "Low" }
+];
 
 export function AddTaskForm() {
   const categories = useTaskStore((state) => state.categories);
@@ -87,25 +97,32 @@ export function AddTaskForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mb-5 rounded-xl border border-border bg-surface p-4 shadow-card"
+      className={`mb-5 p-4 ${surfaceCard}`}
     >
-      <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <div className="mb-2.5 flex items-center gap-1.5 text-micro font-semibold uppercase text-muted-foreground">
         Add to today
+        {aiEnabled ? (
+          <span className="inline-flex items-center gap-1 font-medium normal-case tracking-normal text-primary">
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            AI fills the details
+          </span>
+        ) : null}
       </div>
-      <div className="flex gap-2">
+      {/* Wraps rather than shrinks: at pane widths the assistant leaves behind,
+          a non-wrapping row squeezed the placeholder down to "What need". */}
+      <div className="flex flex-wrap gap-2">
         <Input
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder={
-            aiEnabled ? "What needs to get done? AI fills in the details" : "What needs to get done?"
-          }
-          className="min-w-0 flex-1"
+          placeholder="What needs to get done?"
+          aria-label="New task title"
+          className="min-w-[9rem] flex-1"
         />
         <Button type="submit" loading={pending} disabled={!title.trim()}>
-          {pending ? null : aiEnabled ? (
-            <Sparkles className="h-4 w-4" />
+          {aiEnabled ? (
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
           )}
           Add
         </Button>
@@ -115,7 +132,7 @@ export function AddTaskForm() {
           type="button"
           onClick={() => setAdvancedOpen((value) => !value)}
           aria-expanded={advancedOpen}
-          className="flex items-center gap-1 rounded text-xs font-medium text-muted-foreground outline-none transition-colors duration-fast hover:text-foreground focus-visible:shadow-ring"
+          className="flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground outline-none transition-colors duration-fast hover:text-foreground"
         >
           <ChevronDown
             className={`h-3.5 w-3.5 transition-transform duration-fast ${
@@ -135,26 +152,24 @@ export function AddTaskForm() {
       {advancedOpen ? (
         <div className="mt-3 grid grid-cols-2 gap-3">
           <Field label="Category">
-            <Select
+            <SelectMenu
+              label="Category"
               value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </Select>
+              onChange={setCategoryId}
+              options={categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+                adornment: <CategoryDot color={category.color} />
+              }))}
+            />
           </Field>
           <Field label="Priority">
-            <Select
+            <SelectMenu
+              label="Priority"
               value={priority}
-              onChange={(event) => setPriority(event.target.value as TaskPriority)}
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </Select>
+              onChange={setPriority}
+              options={PRIORITY_OPTIONS}
+            />
           </Field>
           <Field label="Estimate (min)">
             <Input
@@ -166,10 +181,11 @@ export function AddTaskForm() {
             />
           </Field>
           <Field label="Due date">
-            <Input
-              type="date"
+            <DateField
+              label="Due date"
               value={dueDate}
-              onChange={(event) => setDueDate(event.target.value)}
+              onChange={setDueDate}
+              className="w-full justify-start"
             />
           </Field>
         </div>

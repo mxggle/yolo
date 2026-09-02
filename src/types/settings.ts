@@ -1,8 +1,40 @@
 import type { PermissionLevel } from "../services/ai/assistant/agentTools/types";
+import {
+  DEFAULT_TRIGGER_SWITCHES,
+  type TriggerSwitches
+} from "../services/ai/assistant/triggers/triggerLog";
+import { DEFAULT_TRIGGER_DAILY_CAP } from "../services/ai/assistant/triggers/registry";
 
 export type AppTheme = "system" | "light" | "dark";
 
-export type AiProvider = "anthropic" | "openai" | "gemini" | "custom";
+export type AiProvider =
+  | "anthropic"
+  | "openai"
+  | "gemini"
+  | "openrouter"
+  | "deepseek"
+  | "moonshot"
+  | "zhipu"
+  | "dashscope"
+  | "groq"
+  | "mistral"
+  | "xai"
+  | "ollama"
+  | "lmstudio"
+  | "custom";
+
+/**
+ * Per-provider credentials remembered when the user switches providers, so
+ * flipping from Claude to a local model and back doesn't lose either setup.
+ * The *active* provider's values still live in `aiApiKey` / `aiModel` /
+ * `aiBaseUrl` — this is a stash the settings UI reads and writes, never the
+ * runtime source of truth.
+ */
+export type AiProviderProfile = {
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+};
 
 /** How task reminders reach the user when they need attention. */
 export type NotificationStyle = "system" | "fullscreen";
@@ -35,8 +67,10 @@ export type AppSettings = {
   aiApiKey: string;
   /** Model ID override; empty uses the provider's default model. */
   aiModel: string;
-  /** Base URL for OpenAI-compatible custom providers (e.g. http://localhost:11434/v1). */
+  /** Base URL override; empty uses the provider's own API base. */
   aiBaseUrl: string;
+  /** Saved credentials per provider, keyed by provider id (see AiProviderProfile). */
+  aiProviderProfiles: Record<string, AiProviderProfile>;
   /** Language for AI output (English name, e.g. "Japanese"); empty lets the model decide. */
   aiLanguage: string;
   /** Free-text "About me" the assistant reads every turn (role, projects, hours, goals). */
@@ -51,6 +85,14 @@ export type AppSettings = {
   assistantMemoryEnabled: boolean;
   /** Optional cheaper model for the background memory review; empty → reuse aiModel. */
   assistantMemoryModel: string;
+  /**
+   * Per-trigger switches for the agent's unprompted messages (W7). With all of
+   * them off the assistant behaves exactly as it did before the trigger layer:
+   * it speaks only when spoken to.
+   */
+  agentTriggers: TriggerSwitches;
+  /** Hard ceiling on agent-initiated messages per day, across all triggers. */
+  agentTriggerDailyCap: number;
   /** Generate the daily debrief automatically at `debriefAutoTime`. */
   debriefAutoEnabled: boolean;
   /** Local time of day (`HH:mm`) for the automatic debrief. */
@@ -112,6 +154,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiApiKey: "",
   aiModel: "",
   aiBaseUrl: "",
+  aiProviderProfiles: {},
   aiLanguage: "",
   assistantProfile: "",
   assistantName: "Yolo Assistant",
@@ -119,6 +162,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   assistantPermissionLevel: "auto",
   assistantMemoryEnabled: true,
   assistantMemoryModel: "",
+  agentTriggers: DEFAULT_TRIGGER_SWITCHES,
+  agentTriggerDailyCap: DEFAULT_TRIGGER_DAILY_CAP,
   debriefAutoEnabled: false,
   debriefAutoTime: "23:00",
   ambientScene: "none",

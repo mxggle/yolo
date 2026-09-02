@@ -1,6 +1,6 @@
 [package]
 name = "yolo"
-version = "0.7.1"
+version = "0.7.2"
 description = "An AI-native desktop app for mastering your time — turn daily tasks into honest time records."
 authors = ["Yolo"]
 edition = "2021"

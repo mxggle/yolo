@@ -1,12 +1,12 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertCircle, BarChart3, CalendarDays, CheckSquare, Hourglass, Inbox, Info, Settings, Sparkles } from "lucide-react";
+import { AlertCircle, BarChart3, CalendarDays, CheckSquare, Info, Settings } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AboutPage } from "./components/about/AboutPage";
 import { AssistantDock } from "./components/assistant/AssistantDock";
-import { AssistantLauncher } from "./components/assistant/AssistantLauncher";
 import { BacklogPage } from "./components/backlog/BacklogPage";
 import { HistoryPage } from "./components/history/HistoryPage";
 import { AppShell } from "./components/layout/AppShell";
+import { CanvasSteering } from "./components/layout/CanvasSteering";
 import { LifePage } from "./components/life/LifePage";
 import { MyDayPage } from "./components/myday/MyDayPage";
 import { PlanPage } from "./components/plan/PlanPage";
@@ -22,7 +22,7 @@ import { TooltipProvider } from "./components/ui/Tooltip";
 import { useAmbientAudio } from "./hooks/useAmbientAudio";
 import { useAssistantShortcut } from "./hooks/useAssistantShortcut";
 import { useDayRollover } from "./hooks/useDayRollover";
-import { useDebriefSchedule } from "./hooks/useDebriefSchedule";
+import { useAgentTriggers } from "./hooks/useAgentTriggers";
 import { useExternalDataRefresh } from "./hooks/useExternalDataRefresh";
 import { useNotificationPermissionPrompt } from "./hooks/useNotificationPermission";
 import { useQuickAddShortcuts } from "./hooks/useQuickAddShortcuts";
@@ -47,18 +47,52 @@ type RouteId =
   | "settings"
   | "about";
 
+/**
+ * The sidebar names the product's rhythm, not its pages.
+ *
+ * "Make your time count" is *plan the day, run one focus, review the truth*, so
+ * navigation is those three beats; the pages inside a beat are its tabs. Six
+ * flat destinations told a newcomer nothing about how the app is meant to be
+ * used, and left two information architectures competing once the conversation
+ * became a first-class surface (see docs/agent-first-plan.md).
+ *
+ * Today leads because it is home and by far the most visited — frequency wins
+ * over reciting the sentence in order.
+ *
+ * The route ids are unchanged, so every deep link still lands.
+ */
 const routes = [
   { id: "today" as const, label: "Today", icon: CheckSquare },
-  { id: "my-day" as const, label: "My Day", icon: Sparkles },
-  { id: "backlog" as const, label: "Backlog", icon: Inbox },
-  { id: "plan" as const, label: "Plan", icon: CalendarDays },
-  { id: "life" as const, label: "Life", icon: Hourglass },
-  { id: "history" as const, label: "History", icon: BarChart3 },
+  {
+    id: "plan" as const,
+    label: "Plan",
+    icon: CalendarDays,
+    members: [
+      { id: "plan" as const, label: "Schedule" },
+      { id: "backlog" as const, label: "Backlog" }
+    ]
+  },
+  {
+    id: "my-day" as const,
+    label: "Review",
+    icon: BarChart3,
+    members: [
+      { id: "my-day" as const, label: "My Day" },
+      { id: "history" as const, label: "History" },
+      { id: "life" as const, label: "Life" }
+    ]
+  },
   { id: "settings" as const, label: "Settings", icon: Settings, group: "footer" as const },
   { id: "about" as const, label: "About", icon: Info, group: "footer" as const }
 ];
 
-const ROUTE_IDS = new Set<string>(routes.map((entry) => entry.id));
+// Every navigable id, members included — a beat's tabs are real routes, and a
+// deep link to one (or a future one) must not be silently dropped by the guard.
+const ROUTE_IDS = new Set<string>(
+  routes.flatMap((entry) =>
+    entry.members ? entry.members.map((member) => member.id) : [entry.id]
+  )
+);
 
 export default function App() {
   const [route, setRoute] = useState<RouteId>("today");
@@ -92,7 +126,7 @@ export default function App() {
   useTaskReminders({ onOpenToday: openToday });
   useDayRollover();
   useExternalDataRefresh();
-  useDebriefSchedule();
+  useAgentTriggers();
   useAssistantShortcut();
   // Single owner of the ambient mixer — outlives both focus surfaces.
   useAmbientAudio();
@@ -137,20 +171,24 @@ export default function App() {
         activeRoute={route}
         onRouteChange={setRoute}
         title="Yolo"
-        subtitle="Make your time count."
-        rightRail={<AssistantDock />}
+        thread={<AssistantDock />}
+        canvasHeader={<CanvasSteering />}
       >
         {!initialized && loading ? (
-          <div className="p-6">
+          <div className="h-full overflow-y-auto p-6">
             <SkeletonList count={4} />
           </div>
         ) : error ? (
-          <div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive-soft p-5">
-            <div className="mb-2 flex items-center gap-2 font-semibold text-destructive">
-              <AlertCircle className="h-4 w-4" />
-              Yolo could not start
+          // Own scroller, like every page: `<main>` clips, so a long startup
+          // error would otherwise be cut off with no way to read the rest.
+          <div className="h-full overflow-y-auto px-6 py-7">
+            <div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive-soft p-5">
+              <div className="mb-2 flex items-center gap-2 font-semibold text-destructive">
+                <AlertCircle className="h-4 w-4" />
+                Yolo could not start
+              </div>
+              <p className="text-sm text-muted-foreground">{error}</p>
             </div>
-            <p className="text-sm text-muted-foreground">{error}</p>
           </div>
         ) : (
           // Keyed by route: a barely-there fade with a 4px rise. This is the
@@ -183,7 +221,6 @@ export default function App() {
           </motion.div>
         )}
       </AppShell>
-      <AssistantLauncher />
       </div>
       <FocusZenOverlay />
       <RestOverlay />

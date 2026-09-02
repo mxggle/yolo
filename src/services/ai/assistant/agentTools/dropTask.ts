@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { snapshot } from "./helpers";
 import { requireTask } from "./taskRef";
 import type { AgentTool, AgentToolDeps, ToolResult } from "./types";
 
@@ -18,13 +17,11 @@ export const dropTaskTool: AgentTool = {
       const found = requireTask(deps, args.task_id);
       if ("error" in found) return { ok: false, error: found.error };
       const task = found.task;
-      const before = snapshot(task);
       const result = await deps.store.dropTask(task.id);
       if (!result.ok) return { ok: false, error: result.message ?? "drop failed" };
       return {
         ok: true,
-        summary: `Dropped "${task.title}"`,
-        undo: { kind: "restore_task", taskId: task.id, before }
+        summary: `Dropped "${task.title}"`
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "invalid drop" };

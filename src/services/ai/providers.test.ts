@@ -3,6 +3,7 @@ import {
   buildAiRequest,
   buildChatRequest,
   extractErrorMessage,
+  isToolSchemaRejection,
   parseAiResponse,
   resolveModel,
   type AiSettings,
@@ -172,7 +173,10 @@ describe("parseAiResponse", () => {
         {
           content: {
             parts: [
-              { functionCall: { name: "list_tasks", args: { scope: "today" } } },
+              {
+                functionCall: { name: "list_tasks", args: { scope: "today" } },
+                thoughtSignature: "sig-list"
+              },
               {
                 functionCall: {
                   name: "update_task",
@@ -188,7 +192,7 @@ describe("parseAiResponse", () => {
     expect(parseAiResponse("gemini", payload)).toEqual({
       text: "",
       toolCalls: [
-        { name: "list_tasks", args: { scope: "today" } },
+        { name: "list_tasks", args: { scope: "today" }, thoughtSignature: "sig-list" },
         { name: "update_task", args: { task_id: "t1", planned_start_time: "09:10" } }
       ],
       truncated: false
@@ -285,6 +289,51 @@ describe("buildChatRequest", () => {
     ]);
   });
 
+  it("gemini: narrows tool parameters to the schema subset it can parse", () => {
+    const req = buildChatRequest(settings({ aiProvider: "gemini", aiModel: "gemini-2.5-flash" }), {
+      ...chatInput,
+      tools: [
+        {
+          name: "create_task",
+          description: "Create a task.",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string", minLength: 1 },
+              estimated_minutes: { type: "number", exclusiveMinimum: 0 },
+              due_date: { anyOf: [{ type: "string" }, { type: "null" }] }
+            },
+            required: ["title"]
+          }
+        },
+        { name: "pause_task", description: "Pause.", parameters: { type: "object", properties: {} } }
+      ]
+    });
+
+    expect(req.body.tools).toEqual([
+      {
+        functionDeclarations: [
+          {
+            name: "create_task",
+            description: "Create a task.",
+            parameters: {
+              type: "object",
+              properties: {
+                title: { type: "string", minLength: 1 },
+                // Gemini has no exclusiveMinimum field; sending it 400s the turn.
+                estimated_minutes: { type: "number", minimum: 0 },
+                due_date: { type: "string", nullable: true }
+              },
+              required: ["title"]
+            }
+          },
+          // An OBJECT schema with no properties is rejected, so omit parameters.
+          { name: "pause_task", description: "Pause." }
+        ]
+      }
+    ]);
+  });
+
   it("custom: requires base url, posts to /chat/completions", () => {
     const req = buildChatRequest(
       settings({ aiProvider: "custom", aiBaseUrl: "http://localhost:11434/v1/" }),
@@ -370,7 +419,9 @@ describe("buildChatRequest structured tool turns", () => {
     {
       role: "assistant" as const,
       content: "Let me look.",
-      toolCalls: [{ id: "call_1", name: "list_tasks", args: { scope: "today" } }]
+      toolCalls: [
+        { id: "call_1", name: "list_tasks", args: { scope: "today" }, thoughtSignature: "sig-list" }
+      ]
     },
     {
       role: "user" as const,
@@ -424,10 +475,75 @@ describe("buildChatRequest structured tool turns", () => {
     const contents = req.body.contents as Array<{ role: string; parts: Array<Record<string, unknown>> }>;
     expect(contents.map((c) => c.role)).toEqual(["user", "model", "user"]);
     expect(contents[1].parts[0]).toEqual({ text: "Let me look." });
-    expect(contents[1].parts[1]).toEqual({ functionCall: { name: "list_tasks", args: { scope: "today" } } });
+    expect(contents[1].parts[1]).toEqual({
+      functionCall: { name: "list_tasks", args: { scope: "today" } },
+      thoughtSignature: "sig-list"
+    });
     expect(contents[2].parts[0]).toEqual({
       functionResponse: { name: "list_tasks", response: { result: "list_tasks found 2: ..." } }
     });
     expect(contents[2].parts[1]).toEqual({ text: "Continue." });
+  });
+});
+
+describe("isToolSchemaRejection", () => {
+  it("recognises each provider's tool-declaration complaint", () => {
+    expect(
+      isToolSchemaRejection(
+        400,
+        'Invalid JSON payload received. Unknown name "exclusiveMinimum" at \'tools[0].function_declarations[5].parameters.properties[0].value.value\': Cannot find field.'
+      )
+    ).toBe(true);
+    expect(isToolSchemaRejection(400, "tools.3.input_schema: unexpected keyword")).toBe(true);
+    expect(isToolSchemaRejection(400, "Invalid schema for function 'create_task': bad type")).toBe(true);
+  });
+
+  it("leaves ordinary failures alone so they still surface to the user", () => {
+    expect(isToolSchemaRejection(400, "messages: at least one message is required")).toBe(false);
+    expect(isToolSchemaRejection(429, "tools[0].function_declarations bad")).toBe(false);
+    expect(isToolSchemaRejection(400, null)).toBe(false);
+  });
+});
+
+describe("catalog-driven providers", () => {
+  it("routes an OpenAI-compatible vendor to its own base URL", () => {
+    const request = buildAiRequest(settings({ aiProvider: "deepseek" }), input);
+    expect(request.url).toBe("https://api.deepseek.com/v1/chat/completions");
+    expect(request.body).toMatchObject({ model: "deepseek-chat" });
+  });
+
+  it("sends OpenRouter its attribution headers", () => {
+    const request = buildAiRequest(
+      settings({ aiProvider: "openrouter", aiModel: "anthropic/claude-sonnet-4.5" }),
+      input
+    );
+    expect(request.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(request.headers["X-Title"]).toBe("Yolo");
+  });
+
+  it("omits the auth header for a keyless local runtime", () => {
+    const request = buildAiRequest(
+      settings({ aiProvider: "ollama", aiApiKey: "", aiModel: "llama3" }),
+      input
+    );
+    expect(request.url).toBe("http://localhost:11434/v1/chat/completions");
+    expect(request.headers.Authorization).toBeUndefined();
+  });
+
+  it("lets a base URL override a hosted provider's endpoint (proxies, gateways)", () => {
+    const request = buildAiRequest(
+      settings({ aiProvider: "anthropic", aiBaseUrl: "https://proxy.internal/v1/" }),
+      input
+    );
+    expect(request.url).toBe("https://proxy.internal/v1/messages");
+  });
+
+  it("parses a response from any OpenAI-compatible vendor", () => {
+    const payload = { choices: [{ message: { content: "Hi there" } }] };
+    expect(parseAiResponse("groq", payload)).toEqual({
+      text: "Hi there",
+      toolCalls: [],
+      truncated: false
+    });
   });
 });

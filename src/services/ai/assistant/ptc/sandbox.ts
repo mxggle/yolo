@@ -49,6 +49,32 @@ import type { HostTool, PtcCallLog, PtcOptions, PtcResult } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_CALLS = 50;
+const DEFAULT_MAX_CODE_BYTES = 64 * 1024;
+const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024;
+const DEFAULT_MEMORY_LIMIT_BYTES = 16 * 1024 * 1024;
+const DEFAULT_STACK_LIMIT_BYTES = 512 * 1024;
+const MAX_LOG_LINES = 200;
+
+function byteLength(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  if (byteLength(value) <= maxBytes) return value;
+  const suffix = "…";
+  const contentBudget = maxBytes - byteLength(suffix);
+  if (contentBudget <= 0) return "";
+
+  let low = 0;
+  let high = value.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (byteLength(value.slice(0, middle)) <= contentBudget) low = middle;
+    else high = middle - 1;
+  }
+  return `${value.slice(0, low)}${suffix}`;
+}
 
 /** Wrap user code so bare `return <value>` works inside an async IIFE. */
 function wrapCode(code: string): string {
@@ -123,6 +149,14 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxCalls = opts.maxCalls ?? DEFAULT_MAX_CALLS;
+  const maxCodeBytes = opts.maxCodeBytes ?? DEFAULT_MAX_CODE_BYTES;
+  const maxOutputBytes = opts.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+  const memoryLimitBytes = opts.memoryLimitBytes ?? DEFAULT_MEMORY_LIMIT_BYTES;
+  const stackLimitBytes = opts.stackLimitBytes ?? DEFAULT_STACK_LIMIT_BYTES;
+
+  if (byteLength(code) > maxCodeBytes) {
+    return { ok: false, error: `program too large: limit is ${maxCodeBytes} bytes`, logs, calls };
+  }
 
   // Honor a pre-aborted signal immediately — no QuickJS context needed.
   if (opts.signal?.aborted) {
@@ -130,9 +164,12 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
   }
 
   let vm: QuickJSAsyncContext | undefined;
+  const hostAbort = new AbortController();
 
   try {
     vm = await newAsyncContext();
+    vm.runtime.setMemoryLimit(memoryLimitBytes);
+    vm.runtime.setMaxStackSize(stackLimitBytes);
 
     // ---- Interrupt handler: wall-clock deadline + optional AbortSignal ----
     const deadline = Date.now() + timeoutMs;
@@ -142,6 +179,7 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
 
     const onAbort = () => {
       abortedBySignal = true;
+      hostAbort.abort();
     };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -152,11 +190,16 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
 
     // ---- Expose log() global (sync) ----
     const logFn = vm.newFunction("log", (...argHandles: QuickJSHandle[]) => {
+      if (logs.length >= MAX_LOG_LINES) return;
       const parts = argHandles.map((h) => {
         const v = vm!.dump(h);
         return typeof v === "string" ? v : JSON.stringify(v);
       });
-      logs.push(parts.join(" "));
+      const line = parts.join(" ");
+      const used = logs.reduce((sum, item) => sum + byteLength(item), 0);
+      const remaining = Math.max(0, maxOutputBytes - used);
+      if (remaining === 0) return;
+      logs.push(truncateUtf8(line, remaining));
     });
     vm.setProp(vm.global, "log", logFn);
     logFn.dispose();
@@ -195,18 +238,22 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
         void Promise.resolve().then(async () => {
           if (!vm?.runtime.alive) return;
           try {
-            const hostResult = await tool.execute(rawArgs);
+            if (hostAbort.signal.aborted) throw new Error("aborted");
+            const hostResult = await tool.execute(rawArgs, hostAbort.signal);
             callLog.result = hostResult;
             // The VM may have been disposed (timeout/abort) while the tool ran.
             if (!vm?.runtime.alive) return;
             const json = JSON.stringify({ __ok: true, v: hostResult ?? null });
+            if (byteLength(json) > maxOutputBytes) {
+              throw new Error(`tool result too large: limit is ${maxOutputBytes} bytes`);
+            }
             const handle = vm!.newString(json);
             deferred.resolve(handle);
             handle.dispose();
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             callLog.error = msg;
-            if (!vm?.runtime.alive) return;
+            if (hostAbort.signal.aborted || !vm?.runtime.alive) return;
             const json = JSON.stringify({ __ok: false, e: msg });
             const handle = vm!.newString(json);
             // Resolve with error protocol — the wrapper re-throws so code can catch.
@@ -216,6 +263,11 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
             // Pump so QuickJS picks up the settled promise.
             if (vm?.runtime.alive) vm.runtime.executePendingJobs();
           }
+        }).catch((err) => {
+          // A timeout can dispose QuickJS between its `alive` check and a
+          // bridge allocation. The program has already failed closed; retain
+          // diagnostics without leaking an unhandled rejection past the VM.
+          callLog.error ??= err instanceof Error ? err.message : String(err);
         });
 
         // Per docs: return handle and ensure resolve will be called. ✓
@@ -267,12 +319,14 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
     if (!settled) {
       // A host tool is still pending (hung I/O) or the program never yielded.
       // Awaiting promiseFuture here could hang forever — bail out instead.
+      hostAbort.abort();
       promiseHandle.dispose();
       return {
         ok: false,
         error: abortedBySignal ? "aborted" : "timeout: execution interrupted",
         logs,
-        calls
+        calls,
+        partialEffects: calls.length > 0
       };
     }
 
@@ -283,19 +337,31 @@ export async function runProgram(code: string, opts: PtcOptions): Promise<PtcRes
     if (resolvedErr) {
       const errMsg = extractError(vm, resolvedErr);
       resolvedErr.dispose();
-      return { ok: false, error: classifyError(errMsg, abortedBySignal, deadline), logs, calls };
+      return {
+        ok: false,
+        error: classifyError(errMsg, abortedBySignal, deadline),
+        logs,
+        calls,
+        partialEffects: calls.length > 0
+      };
     }
 
     const valueHandle = "value" in resolved ? resolved.value : undefined;
     const returnValue = valueHandle ? vm.dump(valueHandle) : null;
     valueHandle?.dispose();
 
+    const serializedReturn = JSON.stringify(returnValue ?? null);
+    if (byteLength(serializedReturn) > maxOutputBytes) {
+      return { ok: false, error: `program result too large: limit is ${maxOutputBytes} bytes`, logs, calls };
+    }
+
     return { ok: true, returnValue: returnValue ?? null, logs, calls };
   } catch (outerErr) {
     // Unexpected host-side error (e.g. WASM init failure, unhandled rejection).
     const msg = outerErr instanceof Error ? outerErr.message : String(outerErr);
-    return { ok: false, error: msg, logs, calls };
+    return { ok: false, error: msg, logs, calls, partialEffects: calls.length > 0 };
   } finally {
+    hostAbort.abort();
     // Always dispose to prevent WASM memory leaks.
     try {
       vm?.dispose();

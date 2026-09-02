@@ -61,11 +61,14 @@ export function CenterStack({ children, className }: { children: ReactNode; clas
   );
 }
 
+// The numerals are the point of the face; the frame around them is scenery.
+// The old ratio had a 256px ring wrapped around 32px digits, which read as a
+// big empty circle with a caption in it.
 const DIGIT_SIZES = {
   /** Inside a ring/dial frame — must clear the circle. */
-  framed: "clamp(18px, 12.5cqw, 50px)",
+  framed: "clamp(19px, 14.5cqw, 54px)",
   /** Tighter, the dial's ticks sit closer in than the ring. */
-  dial: "clamp(16px, 11cqw, 44px)",
+  dial: "clamp(17px, 13cqw, 48px)",
   /** Typographic hero in a wide `type` container — full-screen-timer scale. */
   hero: "clamp(28px, 21cqw, 152px)"
 } as const;
@@ -93,7 +96,7 @@ export function Digits({
 
 /** Framed faces measure against a circle; hero scales with a wide container. */
 const SUBLINE_SIZES = {
-  framed: "clamp(11px, 4.6cqw, 14px)",
+  framed: "clamp(12px, 5.4cqw, 17px)",
   hero: "clamp(12px, 2.2cqw, 19px)"
 } as const;
 
@@ -152,7 +155,7 @@ function RingFace(p: FaceProps) {
         ) : (
           <SubLine>
             {p.hasEstimate
-              ? `${Math.round(p.estimateSeconds / 60)} min · ${pct}%`
+              ? `${pct}% of ${Math.round(p.estimateSeconds / 60)}m`
               : formatDurationCompact(p.elapsedSeconds)}
           </SubLine>
         )}
@@ -190,7 +193,7 @@ function CountdownFace(p: FaceProps) {
         <SubLine>
           {p.overrun
             ? `Planned ${estimateMinutes} min`
-            : `${estimateMinutes} min · ${Math.round(leftPct)}% left`}
+            : `${Math.round(leftPct)}% left of ${estimateMinutes}m`}
         </SubLine>
       </CenterStack>
     </>
@@ -245,7 +248,7 @@ function DialFace(p: FaceProps) {
         ) : (
           <SubLine>
             {p.hasEstimate
-              ? `${Math.round(p.estimateSeconds / 60)} min · ${pct}%`
+              ? `${pct}% of ${Math.round(p.estimateSeconds / 60)}m`
               : formatDurationCompact(p.elapsedSeconds)}
           </SubLine>
         )}
@@ -295,7 +298,7 @@ function MinimalFace(p: FaceProps) {
       ) : (
         <SubLine size="hero">
           {p.hasEstimate
-            ? `${Math.round(p.estimateSeconds / 60)} min · ${pct}%`
+            ? `${pct}% of ${Math.round(p.estimateSeconds / 60)}m`
             : formatDurationCompact(p.elapsedSeconds)}
         </SubLine>
       )}

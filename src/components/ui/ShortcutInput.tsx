@@ -122,18 +122,18 @@ export function ShortcutInput({ value, onChange }: Props) {
         "transition-[box-shadow,border-color] duration-fast",
         recording
           ? "border-ring shadow-ring"
-          : "border-input hover:border-border-strong focus:border-ring focus:shadow-ring"
+          : "border-input hover:border-border-strong focus:border-ring"
       )}
     >
       {recording ? (
-        <span className="animate-pulse text-xs text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           Press a key with ⌘/Ctrl/Alt… (⌫ clears, Esc cancels)
         </span>
       ) : parts.length > 0 ? (
         parts.map((part, i) => (
           <kbd
             key={i}
-            className="inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 font-mono text-[11px] text-foreground"
+            className="inline-flex h-5 items-center rounded-sm border border-border bg-muted px-1.5 font-mono text-[11px] text-foreground"
           >
             {part}
           </kbd>

@@ -15,3 +15,5 @@ CleanShot*.png
 .superpowers/
 .worktrees
 .worktrees/
+
+.tsbuild

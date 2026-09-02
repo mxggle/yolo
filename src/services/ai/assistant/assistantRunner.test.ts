@@ -3,6 +3,7 @@ import { runAssistantToolTurn } from "./assistantRunner";
 import type { AssistantStoreSnapshot } from "./contextBuilder";
 import type { RetrospectiveInsights } from "../../retrospect/types";
 import type { Task } from "../../../types";
+import { clearAssistantTurnTelemetry, getAssistantTurnTelemetry } from "./telemetry";
 
 const snapshot: AssistantStoreSnapshot = {
   selectedDate: "2026-06-18",
@@ -54,7 +55,34 @@ function storeWith(tasks: Task[], updateTask = vi.fn(async () => ({ ok: true }))
 }
 
 describe("runAssistantToolTurn", () => {
+  it("caps an agent-initiated run at `ask` even on global auto (invariant 11)", async () => {
+    clearAssistantTurnTelemetry();
+    const tasks = [taskFixture()];
+    const updateTask = vi.fn(async () => ({ ok: true }));
+    const generateChat = vi
+      .fn()
+      .mockResolvedValueOnce('{"tool_calls":[{"name":"update_task","args":{"task_id":"t1","planned_start_time":"09:30"}}]}')
+      .mockResolvedValueOnce("Here's what I'd change.");
+
+    const result = await runAssistantToolTurn(
+      {
+        settings,
+        snapshot: { ...snapshot, allTasks: tasks, tasks, permissionLevel: "auto" },
+        messages: [{ role: "user", content: "morning brief" }],
+        origin: "trigger"
+      },
+      { generateChat, store: storeWith(tasks, updateTask) }
+    );
+
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(result.toolCalls[0]).toMatchObject({ name: "update_task", status: "pending" });
+    // The telemetry record and the prompt both report the clamped level, so
+    // "what it was allowed to do" is never two different answers.
+    expect(getAssistantTurnTelemetry()[0]?.permission).toBe("ask");
+  });
+
   it("builds the tool prompt and executes reversible writes in auto mode", async () => {
+    clearAssistantTurnTelemetry();
     const tasks = [taskFixture()];
     const updateTask = vi.fn(async () => ({ ok: true }));
     const generateChat = vi
@@ -75,6 +103,13 @@ describe("runAssistantToolTurn", () => {
     expect(updateTask).toHaveBeenCalledWith("t1", expect.objectContaining({ planned_start_time: "09:30" }));
     expect(result.reply).toBe("Done.");
     expect(result.toolCalls[0]).toMatchObject({ name: "update_task", status: "executed" });
+    const telemetry = getAssistantTurnTelemetry();
+    expect(telemetry[telemetry.length - 1]).toMatchObject({
+      provider: "anthropic",
+      permission: "auto",
+      terminationReason: "completed",
+      toolOutcomes: { executed: 1 }
+    });
   });
 
   it("uses the snapshot permission level to queue writes in ask mode", async () => {

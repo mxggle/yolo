@@ -2,7 +2,7 @@
  * registry to this shape; the sandbox depends only on this minimal interface. */
 export type HostTool = {
   name: string;
-  execute: (args: unknown) => Promise<unknown>;
+  execute: (args: unknown, signal?: AbortSignal) => Promise<unknown>;
 };
 
 /** Options for runProgram. */
@@ -14,6 +14,14 @@ export type PtcOptions = {
   maxCalls?: number;
   /** If the signal is aborted, the sandbox is interrupted immediately. */
   signal?: AbortSignal;
+  /** Maximum source bytes accepted. Default: 64 KiB. */
+  maxCodeBytes?: number;
+  /** Maximum serialized tool/result payload bytes. Default: 64 KiB. */
+  maxOutputBytes?: number;
+  /** QuickJS heap cap. Default: 16 MiB. */
+  memoryLimitBytes?: number;
+  /** QuickJS stack cap. Default: 512 KiB. */
+  stackLimitBytes?: number;
 };
 
 /** One recorded tool invocation made by the sandboxed program. */
@@ -35,4 +43,6 @@ export type PtcResult = {
   calls: PtcCallLog[];
   /** Present when ok === false. */
   error?: string;
+  /** True when one or more host calls started before a failure/abort. */
+  partialEffects?: boolean;
 };
