@@ -1,19 +1,27 @@
-import { Bell, Bot, Coffee, MonitorCog, SlidersHorizontal, Tags } from "lucide-react";
+import { Bell, Bot, CalendarDays, Coffee, MonitorCog, SlidersHorizontal, Tags } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useUiStore } from "../../stores/uiStore";
 import { PageHeader } from "../ui/PageHeader";
 import { TabBar, tabId, tabPanelId, type TabItem } from "../ui/Tabs";
 import { AssistantSettings } from "./sections/AssistantSettings";
+import { CalendarSettings } from "./sections/CalendarSettings";
 import { CategoriesSettings } from "./sections/CategoriesSettings";
 import { GeneralSettings } from "./sections/GeneralSettings";
 import { RestSettings } from "./sections/RestSettings";
 import { SystemSettings } from "./sections/SystemSettings";
 
-export type SettingsTab = "general" | "categories" | "rest" | "assistant" | "system";
+export type SettingsTab =
+  | "general"
+  | "categories"
+  | "calendar"
+  | "rest"
+  | "assistant"
+  | "system";
 
 const TABS: TabItem<SettingsTab>[] = [
   { value: "general", label: "General", icon: SlidersHorizontal },
   { value: "categories", label: "Categories", icon: Tags },
+  { value: "calendar", label: "Calendar", icon: CalendarDays },
   { value: "rest", label: "Rest", icon: Coffee },
   { value: "assistant", label: "Assistant", icon: Bot },
   { value: "system", label: "System", icon: Bell }
@@ -85,6 +93,8 @@ export function SettingsPage() {
             <GeneralSettings />
           ) : tab === "categories" ? (
             <CategoriesSettings />
+          ) : tab === "calendar" ? (
+            <CalendarSettings />
           ) : tab === "rest" ? (
             <RestSettings />
           ) : tab === "assistant" ? (

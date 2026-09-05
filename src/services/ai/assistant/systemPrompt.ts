@@ -197,6 +197,39 @@ function renderBriefing(ctx: AssistantContext): string[] {
   ];
 }
 
+/**
+ * The day's commitments, rendered for the model.
+ *
+ * Framed as constraints, not as work: these hours are already gone, and the
+ * assistant's job is to plan the rest of the day around them rather than to
+ * treat a meeting as something it can move, shorten, or complete.
+ */
+function renderCalendar(ctx: AssistantContext): string[] {
+  const calendar = ctx.calendar;
+  if (!calendar) return [];
+
+  const lines = calendar.events.map((event) => {
+    const when = event.allDay ? "all day" : `${event.start}–${event.end}`;
+    const parts = [`- ${when} ${event.title} [${event.calendar}]`];
+    if (event.attendees) parts.push(`${event.attendees} people`);
+    if (event.response) parts.push(event.response);
+    return parts.join(" · ");
+  });
+
+  return [
+    `Calendar commitments for ${ctx.today} (read-only mirror; ${calendar.committedMinutes}m already committed — pre-computed, do not recalculate):`,
+    ...lines
+  ];
+}
+
+const CALENDAR_RULES = [
+  "Working with the calendar:",
+  "- These events are mirrored read-only. You cannot create, move, or cancel them, and you must never claim to have done so.",
+  "- Treat committed minutes as unavailable when planning: fit proposed work into what is left of the day, not into the whole day.",
+  "- If the day's tasks plus its meetings exceed the focus target, say so plainly and propose what to defer.",
+  "- The user can turn any event into a tracked focus session from Today or the Calendar page; suggest that rather than creating a lookalike task yourself, unless they ask for one."
+].join("\n");
+
 const PROACTIVE_RULES = [
   "Being proactive about the day:",
   "- If today is overcommitted, say by how much and offer to defer or shrink the lowest-priority work — propose the specific reschedule/backlog moves.",
@@ -241,6 +274,10 @@ export function buildAssistantSystemPrompt(ctx: AssistantContext): string {
     "Current context:",
     renderContext(ctx)
   ];
+
+  if (ctx.calendar) {
+    lines.push("", ...renderCalendar(ctx), "", CALENDAR_RULES);
+  }
 
   if (ctx.briefing) {
     lines.push("", ...renderBriefing(ctx), "", PROACTIVE_RULES);

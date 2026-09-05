@@ -109,6 +109,31 @@ export type AppSettings = {
   /** Master mute toggle, independent of master volume. */
   ambientMuted: boolean;
   /**
+   * Calendar. Yolo mirrors connected calendars read-only; these settings say
+   * how the mirror is presented, and hold the OAuth client the sign-in uses.
+   */
+  /**
+   * Google OAuth client id for the calendar sign-in. Empty until the user
+   * pastes one (or a build supplies `VITE_GOOGLE_CLIENT_ID`) — Google requires
+   * every desktop app to bring its own, and there is no shared fallback that
+   * would be honest to ship.
+   */
+  googleClientId: string;
+  /**
+   * The matching client secret. Google issues one for "Desktop app" clients and
+   * still expects it at the token endpoint, even though PKCE is what actually
+   * protects the exchange — it is a client *identifier*, not a user secret.
+   * Left empty for client types that don't issue one.
+   */
+  googleClientSecret: string;
+  /** Show connected-calendar events alongside tasks on the Today page. */
+  calendarShowInToday: boolean;
+  /** Include events the user has declined. Off by default — a declined meeting
+   *  is not a claim on your day. */
+  calendarShowDeclined: boolean;
+  /** Include all-day events. Off keeps the day view about time you actually owe. */
+  calendarShowAllDay: boolean;
+  /**
    * Rest / break mode. Rest is never tracked as a task; these only control when
    * and how the rest screen appears.
    */
@@ -190,6 +215,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ambientSounds: {},
   ambientMasterVolume: 0.6,
   ambientMuted: false,
+  googleClientId: "",
+  googleClientSecret: "",
+  calendarShowInToday: true,
+  calendarShowDeclined: false,
+  calendarShowAllDay: true,
   restEnabled: true,
   restDefaultMinutes: 5,
   restAfterTask: "ask",

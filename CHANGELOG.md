@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Google Calendar, read-only.** Connect one or more Google accounts and your
+  meetings appear where they change decisions: interleaved with tasks on Today
+  in the order the day arrives, washed in behind the day line so planned and
+  actual share one axis, as a chip in the hero strip for whatever is happening
+  now or next, and on a new **Calendar** page with day and week grids. Yolo
+  mirrors the calendar and never writes to it — an event becomes work by
+  becoming a task, which is Yolo's own record and yours to change.
+- **Focus on an event.** One click turns a meeting into a task carrying its
+  title, slot, and length as the estimate, and starts the clock — so the hours a
+  meeting costs land in your time record instead of disappearing. Clicking twice
+  resumes the same task rather than filing a duplicate.
+- **Your plan beside your commitments.** The Calendar grid draws time-boxed
+  tasks in their own dashed rail next to the events rather than on top of them,
+  so an over-committed morning is visible without reading a single label.
+- **The assistant knows your day is spoken for.** The day's meetings and the
+  minutes they cost (overlaps merged, computed in TypeScript) are part of its
+  context, so it plans around commitments instead of into them. It cannot
+  create, move, or cancel an event, and is told so.
+- **Settings → Calendar.** Connect and disconnect accounts, choose which
+  calendars are mirrored, and decide whether events show on Today, whether
+  all-day events appear, and whether declined ones do (off by default — an hour
+  you declined is an hour you got back). Disconnecting revokes the grant with
+  Google, not just the local copy.
+
+### Changed
+
+- The **Plan** page's nav icon is now a repeat glyph. It builds recurring task
+  templates; the calendar icon belongs to the calendar.
+
 ## 0.8.0 - 2026-09-05
 
 The frame release. Yolo's window is rebuilt from the ground up so it looks

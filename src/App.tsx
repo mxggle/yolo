@@ -1,10 +1,11 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertCircle, BarChart3, CalendarDays, CheckSquare, Hourglass, Inbox, Info, Settings, Sparkles } from "lucide-react";
+import { AlertCircle, BarChart3, CalendarDays, CheckSquare, Hourglass, Inbox, Info, Repeat, Settings, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AboutPage } from "./components/about/AboutPage";
 import { AssistantDock } from "./components/assistant/AssistantDock";
 import { AssistantLauncher } from "./components/assistant/AssistantLauncher";
 import { BacklogPage } from "./components/backlog/BacklogPage";
+import { CalendarPage } from "./components/calendar/CalendarPage";
 import { HistoryPage } from "./components/history/HistoryPage";
 import { AppShell } from "./components/layout/AppShell";
 import { WindowFrame } from "./components/layout/WindowFrame";
@@ -22,6 +23,7 @@ import { ToastViewport } from "./components/ui/ToastViewport";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { useAmbientAudio } from "./hooks/useAmbientAudio";
 import { useAssistantShortcut } from "./hooks/useAssistantShortcut";
+import { useCalendarSync } from "./hooks/useCalendarSync";
 import { useDayRollover } from "./hooks/useDayRollover";
 import { useDebriefSchedule } from "./hooks/useDebriefSchedule";
 import { useExternalDataRefresh } from "./hooks/useExternalDataRefresh";
@@ -32,6 +34,7 @@ import { useTrayMenu } from "./hooks/useTrayMenu";
 import { useTrayStatus } from "./hooks/useTrayStatus";
 import { ensureNotifyCenter } from "./notify/notifyCenter";
 import { useAssistantStore } from "./stores/assistantStore";
+import { useCalendarStore } from "./stores/calendarStore";
 import { useRestStore } from "./stores/restStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useTaskStore } from "./stores/taskStore";
@@ -42,6 +45,7 @@ import { applyTheme } from "./utils/theme";
 type RouteId =
   | "today"
   | "my-day"
+  | "calendar"
   | "backlog"
   | "plan"
   | "life"
@@ -52,8 +56,11 @@ type RouteId =
 const routes = [
   { id: "today" as const, label: "Today", icon: CheckSquare },
   { id: "my-day" as const, label: "My Day", icon: Sparkles },
+  { id: "calendar" as const, label: "Calendar", icon: CalendarDays },
   { id: "backlog" as const, label: "Backlog", icon: Inbox },
-  { id: "plan" as const, label: "Plan", icon: CalendarDays },
+  // "Plan" is the recurring-template builder, not a calendar — the repeat icon
+  // says so, now that a real calendar sits above it.
+  { id: "plan" as const, label: "Plan", icon: Repeat },
   { id: "life" as const, label: "Life", icon: Hourglass },
   { id: "history" as const, label: "History", icon: BarChart3 },
   { id: "settings" as const, label: "Settings", icon: Settings, group: "footer" as const },
@@ -95,6 +102,7 @@ export default function App() {
   useDayRollover();
   useExternalDataRefresh();
   useDebriefSchedule();
+  useCalendarSync();
   useAssistantShortcut();
   // Single owner of the ambient mixer — outlives both focus surfaces.
   useAmbientAudio();
@@ -103,6 +111,9 @@ export default function App() {
     void initialize();
     void useAssistantStore.getState().hydrate();
     void useRestStore.getState().hydrate();
+    // Calendars hydrate on their own schedule: the mirror is read from SQLite
+    // and refreshed over the network, and neither should hold up first paint.
+    void useCalendarStore.getState().hydrate();
   }, [initialize]);
 
   // Wire the fullscreen notification action listeners once, so their buttons
@@ -169,6 +180,8 @@ export default function App() {
               <TodayPage />
             ) : route === "my-day" ? (
               <MyDayPage />
+            ) : route === "calendar" ? (
+              <CalendarPage />
             ) : route === "backlog" ? (
               <BacklogPage />
             ) : route === "plan" ? (

@@ -1,5 +1,6 @@
-import type { Category, Task } from "../../../types";
-import type { AssistantContext, ContextTask } from "./types";
+import type { CalendarEventWithCalendar, Category, Task } from "../../../types";
+import { committedMinutes, eventsOnDay, formatClock } from "../../calendar/agenda";
+import type { AssistantContext, ContextCalendar, ContextTask } from "./types";
 import type { RetrospectiveInsights } from "../../retrospect/types";
 import type { MemoryEntry } from "./memory/types";
 import type { AssistantSkill } from "./skills/types";
@@ -22,6 +23,8 @@ export type AssistantStoreSnapshot = {
   learnedMemories?: MemoryEntry[];
   learnedSkills?: AssistantSkill[];
   permissionLevel?: PermissionLevel;
+  /** Events mirrored from connected calendars, already filtered for display. */
+  calendarEvents?: CalendarEventWithCalendar[];
 };
 
 function toContextTask(task: Task, selectedDate: string): ContextTask {
@@ -39,11 +42,48 @@ function toContextTask(task: Task, selectedDate: string): ContextTask {
   };
 }
 
+/**
+ * The day's meetings, as context the assistant can plan *around*.
+ *
+ * Deliberately read-only and deliberately capped. The assistant proposes
+ * changes to tasks, never to the calendar — Yolo does not write there — so
+ * these exist to stop it from cheerfully filling an afternoon that is already
+ * three meetings deep. A day with forty events is a day whose shape is obvious
+ * from the total alone, so the list stops and the number carries the rest.
+ */
+const CALENDAR_EVENT_CAP = 20;
+
+function toContextCalendar(
+  events: CalendarEventWithCalendar[],
+  selectedDate: string
+): ContextCalendar | null {
+  const onDay = eventsOnDay(events, selectedDate).filter(
+    (event) => event.status !== "cancelled" && event.self_response !== "declined"
+  );
+  if (onDay.length === 0) return null;
+
+  return {
+    events: onDay.slice(0, CALENDAR_EVENT_CAP).map((event) => ({
+      title: event.title,
+      start: formatClock(new Date(event.start_at)),
+      end: formatClock(new Date(event.end_at)),
+      allDay: event.all_day,
+      calendar: event.calendar_summary,
+      ...(event.attendee_count > 1 ? { attendees: event.attendee_count } : {}),
+      ...(event.self_response && event.self_response !== "accepted"
+        ? { response: event.self_response }
+        : {})
+    })),
+    committedMinutes: committedMinutes(onDay, selectedDate)
+  };
+}
+
 export function buildAssistantContext(
   snapshot: AssistantStoreSnapshot,
   insights?: RetrospectiveInsights | null
 ): AssistantContext {
   const tasks = snapshot.tasks.map((task) => toContextTask(task, snapshot.selectedDate));
+  const calendar = toContextCalendar(snapshot.calendarEvents ?? [], snapshot.selectedDate);
   return {
     // The day the user is currently viewing (selectedDate), which the assistant treats as "today".
     today: snapshot.selectedDate,
@@ -65,6 +105,7 @@ export function buildAssistantContext(
     ...(snapshot.learnedSkills && snapshot.learnedSkills.length > 0
       ? { learnedSkills: snapshot.learnedSkills }
       : {}),
-    ...(snapshot.permissionLevel ? { permissionLevel: snapshot.permissionLevel } : {})
+    ...(snapshot.permissionLevel ? { permissionLevel: snapshot.permissionLevel } : {}),
+    ...(calendar ? { calendar } : {})
   };
 }

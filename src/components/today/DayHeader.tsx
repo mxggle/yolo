@@ -1,7 +1,14 @@
 import { format } from "date-fns";
+import { useMemo } from "react";
+import { eventsOnDay, filterEvents } from "../../services/calendar/agenda";
+import { useCalendarStore } from "../../stores/calendarStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { useTaskStore } from "../../stores/taskStore";
 import { useTimerStore } from "../../stores/timerStore";
+import { eventColor, withAlpha } from "../calendar/eventColor";
+import { UpNextChip } from "../calendar/UpNextChip";
 import { resolveCategoryColor } from "../../utils/category";
+import { toDateKey } from "../../utils/date";
 import { formatDurationCompact } from "../../utils/duration";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,10 +25,18 @@ function greetingFor(hour: number): string {
  * midnight-to-midnight timeline where every tracked session paints a segment
  * in its category color. It is the product's promise in one glance: this is
  * where your time actually went today.
+ *
+ * Connected calendars add a second layer to that line, *behind* the sessions:
+ * the hours already promised to someone else, washed in their calendar's
+ * color. Planned and actual on one axis is the honest version of the day — the
+ * gap between the wash and the segment on top of it is the whole story.
  */
 export function DayHeader() {
   const now = useTimerStore((state) => state.now);
   const todayEntries = useTaskStore((state) => state.todayEntries);
+  const events = useCalendarStore((state) => state.events);
+  const showInToday = useSettingsStore((state) => state.settings.calendarShowInToday);
+  const showDeclined = useSettingsStore((state) => state.settings.calendarShowDeclined);
 
   const dayStart = new Date(now);
   dayStart.setHours(0, 0, 0, 0);
@@ -44,6 +59,28 @@ export function DayHeader() {
     };
   });
 
+  // All-day events are deliberately absent: a wash across the whole line says
+  // nothing about which hours are spoken for.
+  const today = toDateKey(now);
+  const commitments = useMemo(() => {
+    if (!showInToday) return [];
+    return filterEvents(eventsOnDay(events, today), {
+      showDeclined,
+      showAllDay: false
+    }).map((event) => {
+      const start = Math.max(new Date(event.start_at).getTime(), dayStartMs);
+      const end = Math.min(new Date(event.end_at).getTime(), dayStartMs + DAY_MS);
+      return {
+        id: event.id,
+        left: ((start - dayStartMs) / DAY_MS) * 100,
+        width: Math.max(0.35, ((end - start) / DAY_MS) * 100),
+        color: withAlpha(eventColor(event), 0.45),
+        label: `${event.title} · ${event.calendar_summary}`
+      };
+    });
+    // `dayStartMs` is derived from the date key, so it changes only at midnight.
+  }, [events, today, showInToday, showDeclined, dayStartMs]);
+
   const focusedSeconds = todayEntries.reduce((sum, entry) => {
     if (entry.duration_seconds != null) return sum + entry.duration_seconds;
     const live = (now.getTime() - new Date(entry.start_at).getTime()) / 1000;
@@ -60,9 +97,12 @@ export function DayHeader() {
               {format(now, ", MMMM d")}
             </span>
           </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {greetingFor(now.getHours())} — make the hours count.
-          </p>
+          <div className="mt-1 flex min-w-0 items-center gap-2">
+            <p className="shrink-0 text-xs text-muted-foreground">
+              {greetingFor(now.getHours())} — make the hours count.
+            </p>
+            <UpNextChip />
+          </div>
         </div>
         <div className="shrink-0 text-right">
           <div className="font-mono text-xl font-semibold tabular-nums leading-none tracking-tight text-foreground">
@@ -92,6 +132,19 @@ export function DayHeader() {
               key={tick}
               className="absolute inset-y-0 w-px bg-border-strong/60"
               style={{ left: `${tick}%` }}
+            />
+          ))}
+          {/* Committed hours, behind everything: what the day already owes. */}
+          {commitments.map((commitment) => (
+            <span
+              key={commitment.id}
+              title={commitment.label}
+              className="absolute inset-y-0"
+              style={{
+                left: `${commitment.left}%`,
+                width: `${commitment.width}%`,
+                backgroundColor: commitment.color
+              }}
             />
           ))}
           {segments.map((segment) => (

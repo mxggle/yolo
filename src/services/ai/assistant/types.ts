@@ -23,6 +23,33 @@ export type ContextTask = {
   plannedEndTime: string | null;
 };
 
+/**
+ * One mirrored calendar event, flattened for the model. Times are local `HH:mm`
+ * because that is the vocabulary the rest of the prompt (and the task tools)
+ * already speak.
+ */
+export type ContextCalendarEvent = {
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  calendar: string;
+  attendees?: number;
+  /** Present only when it is not a plain "going". */
+  response?: "declined" | "tentative" | "needsAction";
+};
+
+/**
+ * The day's commitments, as read-only context.
+ *
+ * `committedMinutes` is computed in TypeScript with overlaps merged — the model
+ * narrates it, never derives it.
+ */
+export type ContextCalendar = {
+  events: ContextCalendarEvent[];
+  committedMinutes: number;
+};
+
 export type AssistantContext = {
   today: string; // date key YYYY-MM-DD
   currentTime?: string; // local timestamp captured at the start of the assistant turn
@@ -39,6 +66,7 @@ export type AssistantContext = {
   learnedMemories?: MemoryEntry[]; // ranked top-K for this turn (empty/absent → no block)
   learnedSkills?: AssistantSkill[]; // ranked top-K reusable skills for this turn (empty/absent → no block)
   permissionLevel?: PermissionLevel;
+  calendar?: ContextCalendar; // connected-calendar commitments for `today`; absent when nothing is connected
 };
 
 export type ChatMessage = {

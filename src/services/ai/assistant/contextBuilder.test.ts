@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildAssistantContext, type AssistantStoreSnapshot } from "./contextBuilder";
-import type { Category, Task } from "../../../types";
+import type { CalendarEventWithCalendar, Category, Task } from "../../../types";
 import type { RetrospectiveInsights } from "../../retrospect/types";
 import type { MemoryEntry } from "./memory/types";
 
@@ -150,5 +150,88 @@ describe("buildAssistantContext", () => {
     expect(ctx.assistantName).toBe("Hermes");
     expect(ctx.assistantSoul).toContain("I am Hermes.");
     expect(ctx.allTaskRefs).toEqual([{ id: "t1", title: "Far-future task" }]);
+  });
+});
+
+function calendarEvent(
+  overrides: Partial<CalendarEventWithCalendar> & { id: string }
+): CalendarEventWithCalendar {
+  const at = (hour: number, minute = 0) =>
+    new Date(2026, 5, 18, hour, minute, 0, 0).toISOString();
+  return {
+    calendar_row_id: "cal:primary",
+    account_id: "cal",
+    event_id: overrides.id,
+    title: "Standup",
+    description: null,
+    location: null,
+    start_at: at(9),
+    end_at: at(9, 30),
+    all_day: false,
+    status: "confirmed",
+    html_link: null,
+    meeting_url: null,
+    organizer: null,
+    attendee_count: 4,
+    self_response: "accepted",
+    color: null,
+    created_at: at(0),
+    updated_at: at(0),
+    calendar_summary: "Work",
+    calendar_color: "#039be5",
+    account_email: "harry@example.com",
+    ...overrides
+  };
+}
+
+describe("calendar context", () => {
+  it("is absent when nothing is connected", () => {
+    expect(buildAssistantContext(snapshot).calendar).toBeUndefined();
+  });
+
+  it("reports the day's meetings with committed minutes pre-computed", () => {
+    const ctx = buildAssistantContext({
+      ...snapshot,
+      calendarEvents: [calendarEvent({ id: "e1" })]
+    });
+
+    expect(ctx.calendar?.committedMinutes).toBe(30);
+    expect(ctx.calendar?.events).toEqual([
+      {
+        title: "Standup",
+        start: "09:00",
+        end: "09:30",
+        allDay: false,
+        calendar: "Work",
+        attendees: 4
+      }
+    ]);
+  });
+
+  it("leaves out declined and cancelled events, as the day view does", () => {
+    const ctx = buildAssistantContext({
+      ...snapshot,
+      calendarEvents: [
+        calendarEvent({ id: "e1", self_response: "declined" }),
+        calendarEvent({ id: "e2", status: "cancelled" })
+      ]
+    });
+
+    expect(ctx.calendar).toBeUndefined();
+  });
+
+  it("ignores events from other days", () => {
+    const ctx = buildAssistantContext({
+      ...snapshot,
+      calendarEvents: [
+        calendarEvent({
+          id: "tomorrow",
+          start_at: new Date(2026, 5, 19, 9).toISOString(),
+          end_at: new Date(2026, 5, 19, 10).toISOString()
+        })
+      ]
+    });
+
+    expect(ctx.calendar).toBeUndefined();
   });
 });

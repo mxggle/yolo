@@ -20,6 +20,8 @@ import { runAssistantToolTurn } from "../services/ai/assistant/assistantRunner";
 import { renderToolTrace, stripToolTraceBlocks } from "../services/ai/assistant/toolTrace";
 import { streamChatV2 } from "../services/ai/chatClient";
 import { loadRecallEntries, type RecallEntry } from "../services/ai/assistant/recallHistory";
+import { filterEvents } from "../services/calendar/agenda";
+import { useCalendarStore } from "./calendarStore";
 import { buildAssistantContext, type AssistantStoreSnapshot } from "../services/ai/assistant/contextBuilder";
 import type { ChatMessage } from "../services/ai/assistant/types";
 import type { ChatTurn } from "../services/ai/providers";
@@ -202,7 +204,13 @@ function snapshot(): AssistantStoreSnapshot {
     targetMinutes: useSettingsStore.getState().settings.dailyFocusTargetMinutes,
     assistantName: useSettingsStore.getState().settings.assistantName,
     assistantSoul: useSettingsStore.getState().settings.assistantSoul,
-    permissionLevel: useSettingsStore.getState().settings.assistantPermissionLevel
+    permissionLevel: useSettingsStore.getState().settings.assistantPermissionLevel,
+    // Filtered the same way the UI filters them, so the assistant is looking at
+    // the day the user is looking at — not at meetings they hid.
+    calendarEvents: filterEvents(useCalendarStore.getState().events, {
+      showDeclined: useSettingsStore.getState().settings.calendarShowDeclined,
+      showAllDay: useSettingsStore.getState().settings.calendarShowAllDay
+    })
   };
 }
 

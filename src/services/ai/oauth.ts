@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { base64Url, createPkcePair, randomToken } from "../oauth/pkce";
 import type { AiProvider } from "../../types";
 import { openExternal } from "../../utils/openExternal";
 import {
@@ -35,6 +36,11 @@ import {
  *   `refreshTokens` re-mints the access token before it expires, so signing in
  *   once keeps working.
  */
+
+// The PKCE primitives live in `src/services/oauth/pkce.ts` — every browser
+// sign-in in the app shares them. Re-exported here so existing callers of the
+// AI sign-in keep one import.
+export { base64Url, createPkcePair, randomToken };
 
 /** How long the user gets to finish signing in before we stop listening. */
 const SIGN_IN_TIMEOUT_SECONDS = 300;
@@ -296,28 +302,4 @@ function readMessage(payload: unknown): string | null {
   }
   const message = (payload as { message?: unknown }).message;
   return typeof message === "string" ? message : null;
-}
-
-/**
- * A PKCE verifier and its S256 challenge. The verifier is 43 base64url
- * characters — the shortest length RFC 7636 allows, from 32 bytes of CSPRNG
- * output.
- */
-export async function createPkcePair(): Promise<{ verifier: string; challenge: string }> {
-  const verifier = randomToken(32);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return { verifier, challenge: base64Url(new Uint8Array(digest)) };
-}
-
-/** `bytes` bytes of CSPRNG output as a base64url string (no padding). */
-export function randomToken(bytes: number): string {
-  const buffer = new Uint8Array(bytes);
-  crypto.getRandomValues(buffer);
-  return base64Url(buffer);
-}
-
-export function base64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

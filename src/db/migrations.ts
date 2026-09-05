@@ -160,7 +160,70 @@ const SCHEMA_STATEMENTS = [
       )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active_time_entry
     ON time_entries((end_at IS NULL))
-    WHERE end_at IS NULL`
+    WHERE end_at IS NULL`,
+  // ── Connected calendars ────────────────────────────────────────────────
+  // A read-only mirror of the user's calendars. Nothing here is a source of
+  // truth: every row can be rebuilt by syncing again, which is why the sync
+  // is free to replace a window wholesale rather than reconcile it.
+  `CREATE TABLE IF NOT EXISTS calendar_accounts (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL DEFAULT 'google',
+    email TEXT NOT NULL,
+    access_token TEXT NOT NULL,
+    refresh_token TEXT NOT NULL,
+    expires_at INTEGER,
+    scope TEXT,
+    last_synced_at TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_accounts_identity
+    ON calendar_accounts(provider, email)`,
+  `CREATE TABLE IF NOT EXISTS calendars (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    calendar_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    description TEXT,
+    time_zone TEXT,
+    color TEXT,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    access_role TEXT,
+    selected INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (account_id) REFERENCES calendar_accounts(id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_calendars_account ON calendars(account_id)`,
+  `CREATE TABLE IF NOT EXISTS calendar_events (
+    id TEXT PRIMARY KEY,
+    calendar_row_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    location TEXT,
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    all_day INTEGER NOT NULL DEFAULT 0,
+    status TEXT,
+    html_link TEXT,
+    meeting_url TEXT,
+    organizer TEXT,
+    attendee_count INTEGER NOT NULL DEFAULT 0,
+    self_response TEXT,
+    color TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (calendar_row_id) REFERENCES calendars(id) ON DELETE CASCADE
+  )`,
+  // Every read is "what is on screen between these two instants", so the range
+  // scan is the only index that matters.
+  `CREATE INDEX IF NOT EXISTS idx_calendar_events_window
+    ON calendar_events(start_at, end_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_calendar_events_calendar
+    ON calendar_events(calendar_row_id, start_at)`
 ];
 
 export async function runMigrations(db: SqlDatabase): Promise<void> {
@@ -177,8 +240,20 @@ export async function runMigrations(db: SqlDatabase): Promise<void> {
   await ensureAssistantSessionColumn(db);
   await db.execute("CREATE INDEX IF NOT EXISTS idx_tasks_template_due ON tasks(template_id, due_date)");
   await ensureTemplateStartTimeNullable(db);
+  await ensureForeignKeys(db);
   await seedDefaultCategories(db);
   await seedDefaultSettings(db);
+}
+
+/**
+ * SQLite defaults foreign keys *off* per connection, which would leave the
+ * `ON DELETE CASCADE` on calendars and events inert — disconnecting an account
+ * would orphan its rows. Enabling it here covers the app's connection; the
+ * repositories still delete children explicitly so an older connection (the
+ * MCP reader) can't be left with orphans either.
+ */
+async function ensureForeignKeys(db: SqlDatabase): Promise<void> {
+  await db.execute("PRAGMA foreign_keys=ON");
 }
 
 /**
@@ -299,6 +374,9 @@ async function seedDefaultSettings(db: SqlDatabase): Promise<void> {
     ["globalShortcut", DEFAULT_SETTINGS.globalShortcut],
     ["birthDate", DEFAULT_SETTINGS.birthDate],
     ["lifeExpectancyYears", DEFAULT_SETTINGS.lifeExpectancyYears],
+    ["calendarShowInToday", DEFAULT_SETTINGS.calendarShowInToday],
+    ["calendarShowDeclined", DEFAULT_SETTINGS.calendarShowDeclined],
+    ["calendarShowAllDay", DEFAULT_SETTINGS.calendarShowAllDay],
     ["restEnabled", DEFAULT_SETTINGS.restEnabled],
     ["restDefaultMinutes", DEFAULT_SETTINGS.restDefaultMinutes],
     ["restAfterTask", DEFAULT_SETTINGS.restAfterTask],

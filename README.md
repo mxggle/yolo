@@ -63,6 +63,14 @@ The real problem isn't making lists. It's not knowing when you started, how long
 - Carry overdue work forward without losing the original context
 - Move tasks between today, tomorrow, next week, and backlog
 
+### 📅 Google Calendar
+- Connect a Google account and see meetings **beside your tasks**, in the order the day arrives
+- Committed hours wash in behind the day line, so **planned and actual** share one axis
+- Day and week grids, with your time-boxed tasks in a rail next to the events
+- **Focus on this** turns a meeting into a tracked session — the hours land in your record
+- Read-only by design: Yolo mirrors your calendar, never writes to it
+  ([setup guide](docs/google-calendar.md))
+
 ### ⏳ Life View
 - See your life in weeks, mapped against real tracked focus
 - Spot high-focus weeks and drill back into the underlying days
@@ -203,7 +211,8 @@ The core desktop workflow is complete. The next phase makes Yolo truly **AI-nati
 - [ ] 💬 **AI-native capture** — natural-language quick-add and smart stop-notes
 - [ ] 🖥 **Desktop power features** — system tray, global shortcuts, mini floating timer, notifications
 
-See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased plan and architecture decisions.
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased plan and architecture decisions,
+and [`docs/google-calendar.md`](docs/google-calendar.md) for connecting Google Calendar.
 
 ---
 

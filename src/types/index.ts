@@ -1,3 +1,12 @@
+export type {
+  Calendar,
+  CalendarAccount,
+  CalendarEvent,
+  CalendarEventWithCalendar,
+  CalendarProvider,
+  CalendarResponse,
+  CalendarSyncStatus
+} from "./calendar";
 export type { Category, CreateCategoryInput, UpdateCategoryInput } from "./category";
 export type {
   CreateTaskTemplateInput,
