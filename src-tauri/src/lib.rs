@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
     WebviewWindowBuilder, WindowEvent, Wry,
@@ -287,8 +287,7 @@ struct TrayMenuItems {
     status: MenuItem<Wry>,
     toggle_focus: MenuItem<Wry>,
     reminders: CheckMenuItem<Wry>,
-    style_system: CheckMenuItem<Wry>,
-    style_fullscreen: CheckMenuItem<Wry>,
+    pause_reminders: MenuItem<Wry>,
 }
 
 /// Serializable notification shown in the fullscreen window. Mirrors
@@ -353,7 +352,7 @@ fn update_tray_status(app: AppHandle, title: Option<String>, tooltip: String) ->
 
 /// Push the frontend's view of focus state into the tray menu. Keeps the
 /// status line, the start/pause label, the reminders checkbox, and the
-/// notification-style radio truthful on both macOS and Windows.
+/// pause/resume item truthful on both macOS and Windows.
 #[tauri::command]
 fn update_tray_menu(
     items: State<'_, TrayMenuItems>,
@@ -361,7 +360,7 @@ fn update_tray_menu(
     focus_label: String,
     focus_enabled: bool,
     reminders_enabled: bool,
-    notification_style: String,
+    pause_label: String,
 ) -> Result<(), String> {
     items.status.set_text(status_label).map_err(|error| error.to_string())?;
     items.toggle_focus.set_text(focus_label).map_err(|error| error.to_string())?;
@@ -374,12 +373,12 @@ fn update_tray_menu(
         .set_checked(reminders_enabled)
         .map_err(|error| error.to_string())?;
     items
-        .style_system
-        .set_checked(notification_style == "system")
+        .pause_reminders
+        .set_text(pause_label)
         .map_err(|error| error.to_string())?;
     items
-        .style_fullscreen
-        .set_checked(notification_style == "fullscreen")
+        .pause_reminders
+        .set_enabled(reminders_enabled)
         .map_err(|error| error.to_string())
 }
 
@@ -551,28 +550,16 @@ pub fn run() {
             let reminders =
                 CheckMenuItem::with_id(app, "reminders", "Reminders", true, true, None::<&str>)?;
 
-            // Notification-style radio group (mirrors Settings; one is checked).
-            let style_system = CheckMenuItem::with_id(
+            // Do-not-disturb from the menu bar, where you reach for it: a
+            // single item that mutes every reminder for an hour and reads back
+            // as "Resume Reminders" while the mute is running. How *loud* each
+            // reminder is stays in Settings; this is only "not right now".
+            let pause_reminders = MenuItem::with_id(
                 app,
-                "style_system",
-                "System Notification",
-                true,
+                "pause_reminders",
+                "Pause Reminders for 1 Hour",
                 true,
                 None::<&str>,
-            )?;
-            let style_fullscreen = CheckMenuItem::with_id(
-                app,
-                "style_fullscreen",
-                "Full Screen",
-                true,
-                false,
-                None::<&str>,
-            )?;
-            let style_menu = Submenu::with_items(
-                app,
-                "Notification Style",
-                true,
-                &[&style_system, &style_fullscreen],
             )?;
 
             let quit = MenuItem::with_id(app, "quit", "Quit Yolo", true, Some("CmdOrControl+Q"))?;
@@ -588,7 +575,7 @@ pub fn run() {
                     &MenuItem::with_id(app, "open_my_day", "Open My Day", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &reminders,
-                    &style_menu,
+                    &pause_reminders,
                     &PredefinedMenuItem::separator(app)?,
                     &quit,
                 ],
@@ -598,8 +585,7 @@ pub fn run() {
                 status,
                 toggle_focus,
                 reminders,
-                style_system,
-                style_fullscreen,
+                pause_reminders,
             });
             app.manage(NotificationPayloads(Mutex::new(HashMap::new())));
             app.manage(Quitting(AtomicBool::new(false)));
@@ -627,11 +613,8 @@ pub fn run() {
                     "reminders" => {
                         let _ = app.emit("tray://toggle-reminders", ());
                     }
-                    "style_system" => {
-                        let _ = app.emit("tray://set-notification-style", "system");
-                    }
-                    "style_fullscreen" => {
-                        let _ = app.emit("tray://set-notification-style", "fullscreen");
+                    "pause_reminders" => {
+                        let _ = app.emit("tray://toggle-reminder-pause", ());
                     }
                     "quit" => {
                         app.state::<Quitting>().0.store(true, Ordering::SeqCst);

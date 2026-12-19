@@ -1,4 +1,5 @@
 import type { PermissionLevel } from "../services/ai/assistant/agentTools/types";
+import type { ReminderChannel, ReminderKind } from "../services/reminders/types";
 
 export type AppTheme = "system" | "light" | "dark";
 
@@ -26,8 +27,12 @@ export type AiProvider =
   | "lmstudio"
   | "custom";
 
-/** How task reminders reach the user when they need attention. */
-export type NotificationStyle = "system" | "fullscreen";
+/**
+ * Per-kind reminder loudness. `ReminderKind` / `ReminderChannel` are defined
+ * with the reminder engine (`src/services/reminders/types.ts`) so the rules,
+ * the policy and this preference can never drift apart.
+ */
+export type ReminderChannelMap = Record<ReminderKind, ReminderChannel>;
 
 /**
  * What happens after a focus session is marked done.
@@ -44,8 +49,24 @@ export type AppSettings = {
   theme: AppTheme;
   enableTray: boolean;
   enableNotifications: boolean;
-  /** Which presentation style reminders use: system banner or full screen. */
-  notificationStyle: NotificationStyle;
+  /**
+   * How loudly each kind of reminder is allowed to speak. `silent` keeps it to
+   * the in-app inbox and its badge, `banner` reaches the OS, `alert` takes over
+   * the screen.
+   */
+  reminderChannels: ReminderChannelMap;
+  /**
+   * Upgrade a banner to a full-screen alert on its last unanswered nudge —
+   * the difference between "you missed it" and "you were never told".
+   */
+  reminderEscalate: boolean;
+  /** Hold reminders for other tasks while a focus session is running. */
+  reminderFocusGuard: boolean;
+  /** Mute every reminder between `reminderQuietStart` and `reminderQuietEnd`. */
+  reminderQuietHoursEnabled: boolean;
+  /** `HH:MM`; may wrap past midnight (22:00 → 08:00 is the normal shape). */
+  reminderQuietStart: string;
+  reminderQuietEnd: string;
   globalShortcut: string;
   /** `YYYY-MM-DD`; empty until the user sets it. Powers the Life page. */
   birthDate: string;
@@ -192,7 +213,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   enableTray: true,
   enableNotifications: true,
-  notificationStyle: "system",
+  reminderChannels: {
+    // Being late to your own plan is the one worth interrupting for. A planned
+    // end matters slightly less, and an overrun is visible on the timer you are
+    // already looking at — so it stays in the inbox unless you say otherwise.
+    start: "banner",
+    "planned-end": "banner",
+    overrun: "silent"
+  },
+  reminderEscalate: true,
+  reminderFocusGuard: true,
+  reminderQuietHoursEnabled: false,
+  reminderQuietStart: "22:00",
+  reminderQuietEnd: "08:00",
   globalShortcut: "CommandOrControl+Shift+Space",
   birthDate: "",
   lifeExpectancyYears: 80,

@@ -5,10 +5,13 @@ import { useSettingsStore } from "../stores/settingsStore";
 import { useTaskStore } from "../stores/taskStore";
 import { useTimerStore } from "../stores/timerStore";
 import { useUiStore } from "../stores/uiStore";
-import type { NotificationStyle } from "../types";
+import { useReminderStore } from "../stores/reminderStore";
 import { formatDurationCompact } from "../utils/duration";
 
 const MY_DAY_ROUTE = "my-day";
+
+/** How long the tray's do-not-disturb item mutes reminders for. */
+const TRAY_PAUSE_MINUTES = 60;
 
 function liveOpenSeconds(startAt: string, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - new Date(startAt).getTime()) / 1000));
@@ -28,7 +31,7 @@ export function useTrayMenu() {
   const focusedTask = useTaskStore((state) => state.focusedTask);
   const now = useTimerStore((state) => state.now);
   const enableNotifications = useSettingsStore((state) => state.settings.enableNotifications);
-  const notificationStyle = useSettingsStore((state) => state.settings.notificationStyle);
+  const mutedUntil = useReminderStore((state) => state.mutedUntil);
 
   // Push current state into the native menu.
   useEffect(() => {
@@ -56,11 +59,12 @@ export function useTrayMenu() {
       focusLabel,
       focusEnabled,
       remindersEnabled: enableNotifications,
-      notificationStyle
+      pauseLabel:
+        now.getTime() < mutedUntil ? "Resume Reminders" : "Pause Reminders for 1 Hour"
     }).catch((error) => {
       console.warn("Tray menu could not be updated", error);
     });
-  }, [todayStats, activeEntry, focusedTask, now, enableNotifications, notificationStyle]);
+  }, [todayStats, activeEntry, focusedTask, now, enableNotifications, mutedUntil]);
 
   // Wire menu actions back into the app (registered once).
   useEffect(() => {
@@ -87,8 +91,13 @@ export function useTrayMenu() {
         const { settings, updateSetting } = useSettingsStore.getState();
         void updateSetting("enableNotifications", !settings.enableNotifications);
       }),
-      listen<NotificationStyle>("tray://set-notification-style", (event) => {
-        useSettingsStore.getState().updateSetting("notificationStyle", event.payload);
+      listen("tray://toggle-reminder-pause", () => {
+        const store = useReminderStore.getState();
+        if (Date.now() < store.mutedUntil) {
+          store.clearMute();
+        } else {
+          store.muteFor(TRAY_PAUSE_MINUTES);
+        }
       })
     ];
 

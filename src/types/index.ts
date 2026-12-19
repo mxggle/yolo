@@ -22,7 +22,7 @@ export type {
   AmbientSoundPref,
   AppSettings,
   AppTheme,
-  NotificationStyle,
+  ReminderChannelMap,
   RestAfterTask
 } from "./settings";
 export { DEFAULT_SETTINGS } from "./settings";

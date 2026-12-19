@@ -30,11 +30,30 @@ export const settingsRepository = {
       }
     }
 
-    // The "popup" notification style was removed; fall back to the system banner
-    // for anyone who had it saved.
-    if ((settings.notificationStyle as string) === "popup") {
-      settings.notificationStyle = "system";
+    // `notificationStyle` ("system" | "fullscreen" | the older "popup") was one
+    // switch for every reminder. It became per-kind channels. Read it straight
+    // off the rows — the loop above only copies keys that still exist in
+    // `AppSettings`, and this one deliberately doesn't — so someone who had
+    // picked full screen keeps being interrupted and everyone else keeps
+    // their banners.
+    const legacyStyle = rows.find((row) => row.key === "notificationStyle")?.value;
+    if (legacyStyle !== undefined && !rows.some((row) => row.key === "reminderChannels")) {
+      const wasFullscreen = parseSettingValue<string>(legacyStyle, "system") === "fullscreen";
+      settings.reminderChannels = {
+        start: wasFullscreen ? "alert" : "banner",
+        "planned-end": wasFullscreen ? "alert" : "banner",
+        // An overrun taking over the whole screen is what made full screen
+        // unlivable; the migration quietly steps it down a rung.
+        overrun: wasFullscreen ? "banner" : "silent"
+      };
     }
+
+    // A partially-written channel map (a new kind shipping after a user's row
+    // was saved) would otherwise leave `undefined` where a channel belongs.
+    settings.reminderChannels = {
+      ...DEFAULT_SETTINGS.reminderChannels,
+      ...settings.reminderChannels
+    };
     if (typeof settings.birthDate !== "string") {
       settings.birthDate = "";
     }

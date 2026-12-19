@@ -42,6 +42,8 @@ type AppShellProps<T extends string> = {
    *  the content region it reflows the page instead of overlaying it — so the
    *  task list stays visible and interactive while the assistant is open. */
   rightRail?: ReactNode;
+  /** Controls pinned to the title bar's trailing edge (the reminder bell). */
+  titleBarTrailing?: ReactNode;
 };
 
 export function AppShell<T extends string>({
@@ -51,7 +53,8 @@ export function AppShell<T extends string>({
   title,
   subtitle,
   children,
-  rightRail
+  rightRail,
+  titleBarTrailing
 }: AppShellProps<T>) {
   const sidebarCollapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
@@ -74,7 +77,7 @@ export function AppShell<T extends string>({
 
   return (
     <div className="app-canvas flex h-screen flex-col overflow-hidden text-foreground">
-      <TitleBar title={title} leading={sidebarToggle} />
+      <TitleBar title={title} leading={sidebarToggle} trailing={titleBarTrailing} />
 
       <div className="flex min-h-0 flex-1">
         <Sidebar

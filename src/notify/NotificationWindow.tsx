@@ -237,11 +237,14 @@ function FullscreenView({
     exit: { opacity: 0, transition: { duration: 0.2, ease: "easeIn" } }
   };
 
-  // The panel rises and settles with a soft spring — Apple's full-screen
-  // takeovers (Screen Time, Focus) feel weighted, not snappy.
+  // One entrance, one layer: the panel rises and comes to rest, and its
+  // contents ride along with it. The cascade this replaced animated the icon,
+  // eyebrow, title, body and buttons separately on top of the panel's own
+  // motion — five overlapping entrances for one thing arriving, which reads as
+  // busy at exactly the moment the user is being interrupted.
   const panelTransition: Transition = reduceMotion
     ? { duration: 0.14 }
-    : { type: "spring", stiffness: 260, damping: 26, mass: 0.9 };
+    : { type: "tween", duration: 0.34, ease: EASE_OUT };
 
   const panel: Variants = reduceMotion
     ? {
@@ -250,22 +253,9 @@ function FullscreenView({
         exit: { opacity: 0, transition: { duration: 0.16 } }
       }
     : {
-        initial: { opacity: 0, y: 18, scale: 0.95 },
-        animate: { opacity: 1, y: 0, scale: 1, transition: panelTransition },
-        exit: { opacity: 0, y: 10, scale: 0.97, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }
-      };
-
-  // Content settles in a gentle cascade after the panel lands.
-  const content: Variants = {
-    animate: {
-      transition: reduceMotion ? {} : { staggerChildren: 0.06, delayChildren: 0.12 }
-    }
-  };
-  const item: Variants = reduceMotion
-    ? { initial: { opacity: 0 }, animate: { opacity: 1 } }
-    : {
-        initial: { opacity: 0, y: 12 },
-        animate: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE_OUT } }
+        initial: { opacity: 0, y: 14 },
+        animate: { opacity: 1, y: 0, transition: panelTransition },
+        exit: { opacity: 0, y: 8, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }
       };
 
   return (
@@ -289,16 +279,11 @@ function FullscreenView({
         exit="exit"
         className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-border/60 bg-surface/80 px-10 pb-9 pt-11 text-center shadow-2xl backdrop-blur-2xl"
       >
-        <motion.div variants={content} initial="initial" animate="animate">
-          <motion.div variants={item} className="relative mx-auto mb-6 h-16 w-16">
-            {!reduceMotion ? (
-              <motion.span
-                className="absolute inset-0 rounded-full bg-primary/25 blur-xl"
-                animate={{ scale: [1, 1.18, 1], opacity: [0.5, 0.2, 0.5] }}
-                transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
-                aria-hidden="true"
-              />
-            ) : null}
+        <div>
+          {/* No looping pulse behind the glyph: a reminder is read once and
+              answered, and something breathing in the corner of it goes on
+              demanding attention long after it has been given. */}
+          <div className="relative mx-auto mb-6 h-16 w-16">
             <span
               className={cn(
                 "relative grid h-16 w-16 place-items-center rounded-full",
@@ -307,31 +292,19 @@ function FullscreenView({
             >
               <Clock className="h-7 w-7" aria-hidden="true" />
             </span>
-          </motion.div>
+          </div>
 
-          <motion.p
-            variants={item}
-            className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground"
-          >
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
             {kindEyebrow[payload.kind]}
-          </motion.p>
-          <motion.h1
-            variants={item}
-            className="text-[26px] font-semibold leading-tight tracking-tight text-foreground"
-          >
+          </p>
+          <h1 className="text-[26px] font-semibold leading-tight tracking-tight text-foreground">
             {payload.title}
-          </motion.h1>
-          <motion.p
-            variants={item}
-            className="mx-auto mt-2.5 max-w-sm text-sm leading-relaxed text-muted-foreground"
-          >
+          </h1>
+          <p className="mx-auto mt-2.5 max-w-sm text-sm leading-relaxed text-muted-foreground">
             {payload.description}
-          </motion.p>
+          </p>
 
-          <motion.div
-            variants={item}
-            className="mt-8 flex flex-wrap items-center justify-center gap-2.5"
-          >
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
             {payload.actions.map((action) => (
               <Button
                 key={action.actionId}
@@ -346,8 +319,8 @@ function FullscreenView({
             <Button type="button" size="lg" variant="ghost" onClick={onDismiss}>
               Dismiss
             </Button>
-          </motion.div>
-        </motion.div>
+          </div>
+        </div>
       </motion.div>
     </motion.div>
   );

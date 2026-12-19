@@ -257,7 +257,7 @@ export const useUiStore = create<UiState>((set) => ({
 
     const id = createId("toast");
     set((state) => ({
-      toasts: [...state.toasts, { ...message, id, createdAt: now }].slice(-4)
+      toasts: [...state.toasts, { ...message, id, createdAt: now }].slice(-3)
     }));
     if (resolvedDurationMs > 0) {
       window.setTimeout(() => {

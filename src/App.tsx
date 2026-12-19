@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { AlertCircle, BarChart3, CalendarDays, CheckSquare, Hourglass, Inbox, Info, Repeat, Settings, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AboutPage } from "./components/about/AboutPage";
 import { AssistantDock } from "./components/assistant/AssistantDock";
 import { AssistantLauncher } from "./components/assistant/AssistantLauncher";
@@ -13,13 +13,14 @@ import { LifePage } from "./components/life/LifePage";
 import { MyDayPage } from "./components/myday/MyDayPage";
 import { PlanPage } from "./components/plan/PlanPage";
 import { QuickAddDialog } from "./components/quick-add/QuickAddDialog";
+import { ReminderInbox } from "./components/reminders/ReminderInbox";
 import { SettingsPage } from "./components/settings/SettingsPage";
 import { FocusZenOverlay } from "./components/today/FocusZenOverlay";
 import { RestOverlay } from "./components/today/RestOverlay";
 import { TodayPage } from "./components/today/TodayPage";
 import { ConfirmDialog } from "./components/ui/ConfirmDialog";
 import { SkeletonList } from "./components/ui/Skeleton";
-import { ToastViewport } from "./components/ui/ToastViewport";
+import { NotificationCorner } from "./components/ui/NotificationCorner";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { useAmbientAudio } from "./hooks/useAmbientAudio";
 import { useAssistantShortcut } from "./hooks/useAssistantShortcut";
@@ -82,7 +83,6 @@ export default function App() {
   const restZen = useUiStore((state) => state.restZen);
   const resting = useRestStore((state) => Boolean(state.rest));
   const reduceMotion = useReducedMotion();
-  const openToday = useCallback(() => setRoute("today"), []);
 
   // While a full-screen overlay (zen focus / rest) is up, the shell behind it
   // is decoration: make it inert so Tab and screen readers can't reach it. A
@@ -98,7 +98,7 @@ export default function App() {
   useTrayMenu();
   useQuickAddShortcuts();
   useNotificationPermissionPrompt();
-  useTaskReminders({ onOpenToday: openToday });
+  useTaskReminders();
   useDayRollover();
   useExternalDataRefresh();
   useDebriefSchedule();
@@ -147,6 +147,7 @@ export default function App() {
         title="Yolo"
         subtitle="Make your time count."
         rightRail={<AssistantDock />}
+        titleBarTrailing={<ReminderInbox />}
       >
         {!initialized && loading ? (
           <div className="page-scroll p-6">
@@ -207,7 +208,7 @@ export default function App() {
       <RestOverlay />
       <QuickAddDialog />
       <ConfirmDialog />
-      <ToastViewport />
+      <NotificationCorner />
     </TooltipProvider>
   );
 }

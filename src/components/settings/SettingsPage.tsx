@@ -1,4 +1,4 @@
-import { Bell, Bot, CalendarDays, Coffee, MonitorCog, SlidersHorizontal, Tags } from "lucide-react";
+import { AppWindow, Bell, Bot, CalendarDays, Coffee, MonitorCog, SlidersHorizontal, Tags } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useUiStore } from "../../stores/uiStore";
 import { PageHeader } from "../ui/PageHeader";
@@ -7,6 +7,7 @@ import { AssistantSettings } from "./sections/AssistantSettings";
 import { CalendarSettings } from "./sections/CalendarSettings";
 import { CategoriesSettings } from "./sections/CategoriesSettings";
 import { GeneralSettings } from "./sections/GeneralSettings";
+import { ReminderSettings } from "./sections/ReminderSettings";
 import { RestSettings } from "./sections/RestSettings";
 import { SystemSettings } from "./sections/SystemSettings";
 
@@ -15,6 +16,7 @@ export type SettingsTab =
   | "categories"
   | "calendar"
   | "rest"
+  | "reminders"
   | "assistant"
   | "system";
 
@@ -23,8 +25,9 @@ const TABS: TabItem<SettingsTab>[] = [
   { value: "categories", label: "Categories", icon: Tags },
   { value: "calendar", label: "Calendar", icon: CalendarDays },
   { value: "rest", label: "Rest", icon: Coffee },
+  { value: "reminders", label: "Reminders", icon: Bell },
   { value: "assistant", label: "Assistant", icon: Bot },
-  { value: "system", label: "System", icon: Bell }
+  { value: "system", label: "System", icon: AppWindow }
 ];
 
 const TAB_IDS = new Set<string>(TABS.map((tab) => tab.value));
@@ -97,6 +100,8 @@ export function SettingsPage() {
             <CalendarSettings />
           ) : tab === "rest" ? (
             <RestSettings />
+          ) : tab === "reminders" ? (
+            <ReminderSettings />
           ) : tab === "assistant" ? (
             <AssistantSettings />
           ) : (
